@@ -517,10 +517,15 @@ This app therefore sends the search to both the camera and the directed
 broadcast of whichever local subnet contains it, and accepts the reply only from
 the camera it asked for. Cameras answer from a random high port, not from 32108.
 
-The cloud's address for a camera is also just a cache, and for some cameras it
-is missing entirely. A camera added while that was the case keeps 0.0.0.0 as its
-saved address, and is located instead by broadcasting the same discovery packet
-and picking itself out of the replies.
+Saved camera addresses are not used as connection targets: a DHCP lease can
+change without anyone changing the network settings. Each new stream connection
+refreshes the camera's cloud device entry and first tries an authenticated
+connection to its current address. A successful connection does not require a
+separate broadcast discovery step. If the address is missing, 0.0.0.0, or the
+CS2 transport connection fails, the app broadcasts the discovery packet and
+retries once at the responding camera's address. Cloud and authentication errors
+do not trigger rediscovery. Failures are reported rather than falling back to
+an old saved address.
 
 Two facts identify it there, because either one alone fails on some network. One
 is the address the cloud holds now, which is what the camera itself last

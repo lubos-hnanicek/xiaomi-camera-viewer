@@ -2,8 +2,37 @@ package cs2
 
 import (
 	"encoding/binary"
+	"errors"
+	"net"
 	"testing"
+	"time"
 )
+
+func TestDialClassifiesHandshakeTimeout(t *testing.T) {
+	silent, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+
+	originalTimeout := HandshakeTimeout
+	HandshakeTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { HandshakeTimeout = originalTimeout })
+
+	conn, err := Dial(silent.LocalAddr().String(), "udp")
+	if conn != nil {
+		conn.Close()
+		t.Fatal("connected to a peer that never answered")
+	}
+	var dialErr *DialError
+	if !errors.As(err, &dialErr) {
+		t.Fatalf("error = %v, want a transport DialError", err)
+	}
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("error = %v, want the underlying timeout to be preserved", err)
+	}
+}
 
 func TestMarshalCmd(t *testing.T) {
 	payload := []byte(`{"videoquality":2}`)

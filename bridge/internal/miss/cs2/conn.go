@@ -23,10 +23,19 @@ import (
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/lan"
 )
 
+// DialError distinguishes transport failures from later MISS authentication
+// failures, which cannot be fixed by looking for another address.
+type DialError struct {
+	Err error
+}
+
+func (e *DialError) Error() string { return e.Err.Error() }
+func (e *DialError) Unwrap() error { return e.Err }
+
 func Dial(host, transport string) (*Conn, error) {
 	conn, err := handshake(host, transport)
 	if err != nil {
-		return nil, err
+		return nil, &DialError{Err: err}
 	}
 
 	_, isTCP := conn.(*tcpConn)

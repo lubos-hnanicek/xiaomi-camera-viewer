@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/cloud"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/lan"
+	"github.com/spec8472/xiaomi-viewer/bridge/internal/miss/cs2"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/stream"
 )
 
@@ -426,45 +428,13 @@ func openStream(request []byte) (*stream.Session, []byte) {
 		return nil, errResponse(err)
 	}
 
-	// The caller's address is the one saved when the camera was added, and for a
-	// camera the cloud had no address for at the time it is 0.0.0.0 forever
-	// after. Those are located on the network instead.
-	host := req.IP
-	if !hasAddress(host) {
-		host, err = locateOnLAN(acc, req.Did)
-		if err != nil {
-			return nil, errResponse(err)
-		}
-	}
-
 	// Battery-powered doorbells sleep and must be woken over the cloud before
 	// they will answer a peer-to-peer handshake.
 	if strings.Contains(req.Model, ".cateye.") {
 		_ = acc.WakeUp(req.Did)
 	}
 
-	cfg := stream.Config{
-		Host:      host,
-		Transport: req.Transport,
-		Model:     req.Model,
-		Channel:   req.Channel,
-		Quality:   req.Quality,
-		Audio:     req.Audio,
-	}
-
-	dual := isDualLensModel(req.Model)
-	sharedKey := ""
-	if dual {
-		sharedKey = strings.Join(
-			[]string{req.UserID, req.Did, host, req.Transport, req.Model}, "\x00")
-		if s, found, attachErr := dualStreams.Attach(sharedKey, cfg); found {
-			if attachErr != nil {
-				return nil, errString("bridge: shared dual-lens stream: %s", attachErr)
-			}
-			return s, streamOpenResponse(s, "cs2", host, true)
-		}
-	}
-
+	// Check the transport before connecting or searching for a CS2 reply.
 	sess, err := acc.MissVendor(req.Did)
 	if err != nil {
 		return nil, errResponse(err)
@@ -475,22 +445,81 @@ func openStream(request []byte) (*stream.Session, []byte) {
 			sess.Vendor)
 	}
 
-	cfg.DevicePublic = sess.DevicePublic
-	cfg.ClientPublic = sess.ClientPublic
-	cfg.ClientPrivate = sess.ClientPrivate
-	cfg.Sign = sess.Sign
-
-	var s *stream.Session
-	if dual {
-		s, err = dualStreams.Open(sharedKey, cfg)
-	} else {
-		s, err = stream.Open(cfg)
+	dev, err := lookupCamera(acc, req.Did)
+	if err != nil {
+		return nil, errResponse(err)
 	}
+
+	cfg := stream.Config{
+		Transport:     req.Transport,
+		Model:         req.Model,
+		Channel:       req.Channel,
+		Quality:       req.Quality,
+		Audio:         req.Audio,
+		DevicePublic:  sess.DevicePublic,
+		ClientPublic:  sess.ClientPublic,
+		ClientPrivate: sess.ClientPrivate,
+		Sign:          sess.Sign,
+	}
+
+	dual := isDualLensModel(req.Model)
+	open := func(host string) (*stream.Session, error) {
+		cfg.Host = host
+		if dual {
+			sharedKey := strings.Join(
+				[]string{req.UserID, req.Did, host, req.Transport, req.Model}, "\x00")
+			if s, found, attachErr := dualStreams.Attach(sharedKey, cfg); found {
+				if attachErr != nil {
+					return nil, fmt.Errorf("shared dual-lens stream: %w", attachErr)
+				}
+				return s, nil
+			}
+			return dualStreams.Open(sharedKey, cfg)
+		}
+		return stream.Open(cfg)
+	}
+
+	s, host, err := connectCamera(dev.IP, open, func() (string, error) {
+		return locateOnLAN(dev)
+	})
 	if err != nil {
 		return nil, errString("bridge: vendor %s: %s", sess.Vendor, err)
 	}
 
 	return s, streamOpenResponse(s, sess.Vendor, host, dual)
+}
+
+func connectCamera(cloudIP string, open func(string) (*stream.Session, error),
+	discover func() (string, error)) (*stream.Session, string, error) {
+	var directErr error
+	if hasAddress(cloudIP) {
+		s, err := open(cloudIP)
+		if err == nil {
+			return s, cloudIP, nil
+		}
+		var dialErr *cs2.DialError
+		if !errors.As(err, &dialErr) {
+			return nil, cloudIP, err
+		}
+		directErr = err
+		log.Printf("bridge: direct connection to %s failed: %v; rediscovering on LAN", cloudIP, err)
+	}
+
+	host, err := discover()
+	if err != nil {
+		if directErr != nil {
+			err = fmt.Errorf("direct connection to %s failed: %w; rediscovery failed: %w",
+				cloudIP, directErr, err)
+		}
+		return nil, "", err
+	}
+
+	s, err := open(host)
+	if err != nil && directErr != nil {
+		err = fmt.Errorf("direct connection to %s failed: %w; connection to rediscovered %s failed: %w",
+			cloudIP, directErr, host, err)
+	}
+	return s, host, err
 }
 
 func streamOpenResponse(s *stream.Session, vendor, host string, shared bool) []byte {
@@ -512,33 +541,27 @@ func isDualLensModel(model string) bool {
 		model == "mxiang.camera.c500os"
 }
 
-// lanSearchTimeout bounds the broadcast search for a camera the cloud has no
-// address for. Cameras answer within a second, so this is mostly patience for a
-// device that is booting.
+// lanSearchTimeout bounds the broadcast search. Cameras answer within a second,
+// so this is mostly patience for a device that is booting.
 const lanSearchTimeout = 8 * time.Second
 
-// locateOnLAN finds a camera the caller has no usable address for, using what
-// the cloud currently says about it. That is worth re-reading even though the
-// caller has just been handed 0.0.0.0: the caller's address is a cached one,
-// saved when the camera was added, and the cloud may well have learnt where the
-// camera is since. The result is not cached in turn, because a camera whose
-// address had to be searched for is exactly the one likely to move again.
-func locateOnLAN(acc *cloud.Account, did string) (string, error) {
+func lookupCamera(acc *cloud.Account, did string) (*cloud.Device, error) {
 	devices, err := acc.Devices()
 	if err != nil {
-		return "", fmt.Errorf("bridge: looking up where the camera is: %w", err)
+		return nil, fmt.Errorf("bridge: looking up where the camera is: %w", err)
 	}
 
-	var dev *cloud.Device
 	for _, d := range devices {
 		if d.Did == did {
-			dev = d
-			break
+			return d, nil
 		}
 	}
-	if dev == nil {
-		return "", fmt.Errorf("bridge: the cloud no longer lists this camera")
-	}
+	return nil, fmt.Errorf("bridge: the cloud no longer lists this camera")
+}
+
+// locateOnLAN is the fallback when the current cloud address is absent or fails.
+// Its result is not cached: a DHCP lease can change between stream sessions.
+func locateOnLAN(dev *cloud.Device) (string, error) {
 	if dev.MAC == "" && !hasAddress(dev.IP) {
 		return "", fmt.Errorf(
 			"bridge: the cloud has neither an address nor a MAC for this camera")
