@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -52,15 +53,8 @@ func Dial(host, transport string) (*Conn, error) {
 		closed: make(chan struct{}),
 	}
 	go c.worker()
-	if isTCP {
-		// On its own timer rather than piggybacked on incoming media: a camera
-		// whose stream has a gap of more than a second or two would otherwise see
-		// no ping at all, since the old code only sent one in reaction to a data
-		// message arriving. The comment it replaced already said what happens
-		// without it -- the camera drops the session -- which is what an
-		// intermittent CW300 stream was doing to itself.
-		go c.keepaliveLoop()
-	}
+	// Keepalives must continue even while the camera pauses its media traffic.
+	go c.keepaliveLoop()
 	return c, nil
 }
 
@@ -69,6 +63,9 @@ type Conn struct {
 	isTCP bool
 
 	err error
+
+	closeOnce sync.Once
+	closeErr  error
 
 	channels [4]*dataChannel
 
@@ -338,9 +335,9 @@ func (c *Conn) worker() {
 	}
 }
 
-// keepaliveLoop pings the camera about once a second over TCP, for as long as
-// the connection lives. The official Mi Home app does the same and the camera
-// drops the session without it, so this cannot wait for an excuse: a stream
+// keepaliveLoop pings the camera about once a second over TCP and UDP, for as
+// long as the connection lives. The official Mi Home app does the same and the
+// camera drops the session without it, so this cannot wait for an excuse: a stream
 // with any gap in its own traffic must still be pinged on schedule.
 func (c *Conn) keepaliveLoop() {
 	ticker := time.NewTicker(time.Second)
@@ -374,6 +371,19 @@ func (c *Conn) Error() error {
 		return c.err
 	}
 	return io.EOF
+}
+
+// Close frees the camera's session slot before closing the local socket.
+func (c *Conn) Close() error {
+	c.closeOnce.Do(func() {
+		deadlineErr := c.Conn.SetWriteDeadline(time.Now().Add(time.Second))
+		var notifyErr error
+		if deadlineErr == nil {
+			_, notifyErr = c.Conn.Write([]byte{magic, msgClose, 0, 0})
+		}
+		c.closeErr = errors.Join(deadlineErr, notifyErr, c.Conn.Close())
+	})
+	return c.closeErr
 }
 
 func (c *Conn) ReadCommand() (cmd uint32, data []byte, err error) {
@@ -509,16 +519,22 @@ func marshalData(channel byte, seq uint16, prefix, payload []byte) []byte {
 }
 
 func newUDPConn(host string, port int) (net.Conn, error) {
-	// A raw UDPConn, because the peer address changes during the handshake when
-	// the camera answers from a different port than we punched to.
-	conn, err := net.ListenUDP("udp", nil)
-	if err != nil {
-		return nil, err
-	}
-
 	addr, err := net.ResolveUDPAddr("udp", host)
 	if err != nil {
 		addr = &net.UDPAddr{IP: net.ParseIP(host), Port: port}
+	}
+
+	network := "udp"
+	if ip4 := addr.IP.To4(); ip4 != nil {
+		network = "udp4"
+		addr.IP = ip4
+	}
+
+	// A raw UDPConn, because the peer address changes during the handshake when
+	// the camera answers from a different port than we punched to.
+	conn, err := net.ListenUDP(network, nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return &udpConn{UDPConn: conn, addr: addr}, nil
@@ -559,17 +575,31 @@ func (c *udpConn) RemoteAddr() net.Addr {
 // timeout indistinguishable from "the reply arrived but we rejected it". The
 // counters exist so the timeout error can tell those apart.
 func (c *udpConn) WriteUntil(req []byte, also []*net.UDPAddr, ok func(res []byte) bool) ([]byte, error) {
-	var t *time.Timer
-	t = time.AfterFunc(1, func() {
-		_, err := c.Write(req)
-		for _, addr := range also {
-			_, _ = c.UDPConn.WriteToUDP(req, addr)
-		}
-		if err == nil && t != nil {
-			t.Reset(time.Second)
-		}
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	stop := sync.OnceFunc(func() {
+		close(done)
+		<-stopped
 	})
-	defer t.Stop()
+	defer stop()
+
+	var lastSendErr error
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			_, lastSendErr = c.Write(req)
+			for _, addr := range also {
+				_, _ = c.UDPConn.WriteToUDP(req, addr)
+			}
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 
 	buf := make([]byte, 1200)
 
@@ -578,6 +608,10 @@ func (c *udpConn) WriteUntil(req []byte, also []*net.UDPAddr, ok func(res []byte
 	for {
 		n, addr, err := c.UDPConn.ReadFromUDP(buf)
 		if err != nil {
+			stop()
+			if lastSendErr != nil {
+				err = fmt.Errorf("%w (last unicast send failed: %w)", err, lastSendErr)
+			}
 			switch {
 			case wrongHost > 0 && tooShort == 0 && unmatched == 0:
 				// Other devices answered the broadcast, so the network and the
@@ -606,6 +640,8 @@ func (c *udpConn) WriteUntil(req []byte, also []*net.UDPAddr, ok func(res []byte
 		}
 
 		if ok(buf[:n]) {
+			// Finish retransmission before changing the address it was using.
+			stop()
 			c.addr.Port = addr.Port
 			return buf[:n], nil
 		}

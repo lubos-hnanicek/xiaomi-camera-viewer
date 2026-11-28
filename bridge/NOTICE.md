@@ -6,6 +6,18 @@ license. A copy of that license is in `internal/LICENSE.go2rtc`.
 
 Upstream revision: `v1.9.14` (commit `b5948cfb25404cc5cb37b166ecaa2dca20b11d4b`).
 
+Selected CS2 fixes were also ported from later upstream commits:
+
+- [UDP keepalives](https://github.com/AlexxIT/go2rtc/commit/3c64e94ec9517f0952a5756c9e61b4aecc16ffbc),
+  using this bridge's existing timer-driven keepalive loop for both transports.
+- [Session-close notification](https://github.com/AlexxIT/go2rtc/commit/41ce11e4c0bfedd87824f1464b541845611856cf),
+  made idempotent and retaining notification/socket errors while always closing
+  the local socket.
+- [IPv4 sockets](https://github.com/AlexxIT/go2rtc/commit/2bbebc2c7e9ac5292f0709147569f5c6d1b137e1)
+  and [handshake retransmission](https://github.com/AlexxIT/go2rtc/commit/2b2e02a5c9de2991c4f230677dc410fcc890da38).
+  The retry loop retains directed-broadcast probes and waits for its sender to
+  stop before changing the peer port.
+
 ## What was taken
 
 | Bridge file | Upstream origin |

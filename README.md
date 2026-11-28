@@ -517,6 +517,11 @@ This app therefore sends the search to both the camera and the directed
 broadcast of whichever local subnet contains it, and accepts the reply only from
 the camera it asked for. Cameras answer from a random high port, not from 32108.
 
+IPv4 destinations use an IPv4 socket, and transient probe-send failures do not
+stop handshake retries. Established UDP and TCP sessions send periodic
+keepalives even during gaps in media traffic. Closing a session notifies the
+camera before closing the socket, so its streaming slot can be released promptly.
+
 Saved camera addresses are not used as connection targets: a DHCP lease can
 change without anyone changing the network settings. Each new stream connection
 refreshes the camera's cloud device entry and first tries an authenticated

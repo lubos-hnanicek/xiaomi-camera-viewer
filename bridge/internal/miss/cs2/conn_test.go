@@ -1,12 +1,234 @@
 package cs2
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"testing"
 	"time"
 )
+
+func TestUDPUsesIPv4Socket(t *testing.T) {
+	conn, err := newUDPConn("127.0.0.1", 32108)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	if ip := conn.LocalAddr().(*net.UDPAddr).IP; ip.To4() == nil {
+		t.Errorf("IPv4 destination uses a non-IPv4 socket: %s", ip)
+	}
+	if ip := conn.RemoteAddr().(*net.UDPAddr).IP; len(ip) != net.IPv4len {
+		t.Errorf("remote IP has %d bytes, want normalized IPv4", len(ip))
+	}
+}
+
+func TestDialSendsUDPKeepaliveAndClose(t *testing.T) {
+	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if err = peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	originalTimeout := HandshakeTimeout
+	HandshakeTimeout = 2 * time.Second
+	t.Cleanup(func() { HandshakeTimeout = originalTimeout })
+
+	handshakeResult := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 1200)
+		for _, exchange := range []struct{ request, response byte }{
+			{msgLanSearch, msgPunchPkt},
+			{msgPunchPkt, msgP2PRdyUDP},
+		} {
+			n, addr, err := peer.ReadFromUDP(buf)
+			if err != nil {
+				handshakeResult <- err
+				return
+			}
+			if n < 4 || buf[0] != magic || buf[1] != exchange.request {
+				handshakeResult <- fmt.Errorf("unexpected handshake request: %x", buf[:n])
+				return
+			}
+			response := make([]byte, 16)
+			response[0], response[1] = magic, exchange.response
+			if _, err = peer.WriteToUDP(response, addr); err != nil {
+				handshakeResult <- err
+				return
+			}
+		}
+		handshakeResult <- nil
+	}()
+
+	conn, err := Dial(peer.LocalAddr().String(), "udp")
+	serverErr := <-handshakeResult
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if serverErr != nil {
+		t.Fatal(serverErr)
+	}
+
+	buf := make([]byte, 1200)
+	n, _, err := peer.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("no keepalive arrived without incoming media: %v", err)
+	}
+	if !bytes.Equal(buf[:n], []byte{magic, msgPing, 0, 0}) {
+		t.Fatalf("keepalive = %x, want a CS2 ping", buf[:n])
+	}
+	if err = conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n, _, err = peer.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(buf[:n], []byte{magic, msgClose, 0, 0}) {
+		t.Fatalf("close notification = %x, want a CS2 close", buf[:n])
+	}
+	if err = conn.Close(); err != nil {
+		t.Fatalf("repeated close failed: %v", err)
+	}
+	select {
+	case <-conn.closed:
+	case <-time.After(time.Second):
+		t.Fatal("transport worker did not stop after closing the socket")
+	}
+}
+
+func TestCloseSendsFramedTCPNotification(t *testing.T) {
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.DialTCP("tcp4", nil, listener.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	peer, err := listener.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if err := peer.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn := &Conn{Conn: &tcpConn{TCPConn: client}}
+	if err = conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	header := make([]byte, 8)
+	if _, err = io.ReadFull(peer, header); err != nil {
+		t.Fatalf("no framed close notification: %v", err)
+	}
+	if binary.BigEndian.Uint16(header) != 4 || header[2] != magicTCP {
+		t.Fatalf("TCP header = %x, want a four-byte CS2 payload", header)
+	}
+	message := make([]byte, 4)
+	if _, err = io.ReadFull(peer, message); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(message, []byte{magic, msgClose, 0, 0}) {
+		t.Fatalf("close notification = %x, want a CS2 close", message)
+	}
+	if _, err = peer.Read(message); err != io.EOF {
+		t.Fatalf("socket was not closed after the notification: %v", err)
+	}
+}
+
+func TestCloseStillClosesSocketWhenNotificationFails(t *testing.T) {
+	client, peer := net.Pipe()
+	defer client.Close()
+	defer peer.Close()
+	if err := peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	conn := &Conn{Conn: client}
+	start := time.Now()
+	err := conn.Close()
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("Close waited %v for an unread notification, want a bounded wait", elapsed)
+	}
+	var timeout net.Error
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("Close error = %v, want the notification timeout", err)
+	}
+	if repeatErr := conn.Close(); !errors.Is(repeatErr, err) {
+		t.Errorf("repeated Close error = %v, want the original notification failure", repeatErr)
+	}
+	if _, readErr := peer.Read(make([]byte, 1)); readErr != io.EOF {
+		t.Fatalf("socket was not closed after the notification failed: %v", readErr)
+	}
+}
+
+func TestWriteUntilRetriesAfterUnicastSendFailure(t *testing.T) {
+	peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if err = peer.SetDeadline(time.Now().Add(2500 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &udpConn{UDPConn: socket, addr: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: -1}}
+	defer conn.Close()
+	if err = conn.SetDeadline(time.Now().Add(2500 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	request := []byte{magic, msgLanSearch, 0, 0}
+	if _, err = conn.Write(request); err == nil {
+		t.Fatal("fixture's invalid unicast port did not cause a send failure")
+	}
+
+	serverResult := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 1200)
+		for i := 0; i < 2; i++ {
+			n, addr, err := peer.ReadFromUDP(buf)
+			if err != nil {
+				serverResult <- err
+				return
+			}
+			if !bytes.Equal(buf[:n], request) {
+				serverResult <- fmt.Errorf("probe = %x, want %x", buf[:n], request)
+				return
+			}
+			if i == 1 {
+				response := make([]byte, 16)
+				response[0], response[1] = magic, msgPunchPkt
+				_, err = peer.WriteToUDP(response, addr)
+				serverResult <- err
+			}
+		}
+	}()
+
+	response, err := conn.WriteUntil(request, []*net.UDPAddr{peer.LocalAddr().(*net.UDPAddr)},
+		func(response []byte) bool { return response[1] == msgPunchPkt })
+	serverErr := <-serverResult
+	if err != nil {
+		t.Fatalf("retry did not recover through the additional destination: %v", err)
+	}
+	if serverErr != nil {
+		t.Fatal(serverErr)
+	}
+	if len(response) != 16 || conn.addr.Port != peer.LocalAddr().(*net.UDPAddr).Port {
+		t.Fatalf("response/address = %x/%s, want the responding peer", response, conn.addr)
+	}
+}
 
 func TestDialClassifiesHandshakeTimeout(t *testing.T) {
 	silent, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
