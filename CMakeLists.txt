@@ -387,6 +387,21 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME camera_channel COMMAND camera_channel_tests)
 
+    add_executable(always_on_top_tests
+        tests/AlwaysOnTopTests.cpp
+        src/app/Frameless.cpp
+        src/config/Config.cpp
+        src/app/Log.cpp
+        src/util/Encoding.cpp)
+    target_include_directories(always_on_top_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(always_on_top_tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(always_on_top_tests PRIVATE nlohmann_json crypt32 shell32 user32)
+    if(MSVC)
+        target_compile_options(always_on_top_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME always_on_top COMMAND always_on_top_tests)
+
     add_executable(miot_model_tests
         tests/MiotModelTests.cpp
         src/cloud/Miot.cpp

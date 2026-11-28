@@ -367,6 +367,9 @@ void drawTroubleshooting(App& app) {
     paragraph("File -> Configuration is available from any screen. It sets the UI scale, font and "
               "font size, live-view magnification and recording folder; changes are saved in "
               "config.json and font changes apply immediately.");
+    paragraph("View -> Always on top keeps the viewer above other windows. It applies immediately "
+              "and is available even before signing in. It is off by default, and your "
+              "choice is remembered on the next launch.");
 
     if (ImGui::Button("Open configuration folder", ImVec2(230, 0))) {
         ::ShellExecuteW(nullptr, L"open", AppConfig::directory().c_str(), nullptr, nullptr,

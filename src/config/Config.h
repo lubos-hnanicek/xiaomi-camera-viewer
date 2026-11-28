@@ -127,6 +127,7 @@ struct AppConfig {
     std::vector<CameraConfig> cameras;
     GridLayout layout = GridLayout::Auto;
     bool showCameraControls = true;
+    bool alwaysOnTop = false;
     WindowPlacement window;
     float uiScale = 1.0f;
     UiFont uiFont = UiFont::ProggyVector;
@@ -144,10 +145,10 @@ struct AppConfig {
 
     [[nodiscard]] std::filesystem::path recordingsDirectory() const;
 
-    // Loads from %APPDATA%\XiaomiViewer\config.json, returning defaults if it
-    // is absent or unreadable.
-    static AppConfig load();
-    bool save() const;
+    // Defaults to %APPDATA%\XiaomiViewer\config.json, returning defaults if
+    // the file is absent or unreadable.
+    static AppConfig load(const std::filesystem::path& path = configPath());
+    bool save(const std::filesystem::path& path = configPath()) const;
 
     static std::filesystem::path directory();
     static std::filesystem::path configPath();

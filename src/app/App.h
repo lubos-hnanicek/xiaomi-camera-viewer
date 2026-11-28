@@ -285,6 +285,7 @@ private:
     LRESULT handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
 
     bool createWindow(HINSTANCE instance, int showCommand, std::string& error);
+    void setAlwaysOnTop(bool value);
 
     // Puts the window back where it was left, and reports the ShowWindow command
     // to open it with. Falls back to the one the shell asked for if there is

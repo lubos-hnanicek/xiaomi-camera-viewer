@@ -390,6 +390,10 @@ folder. Changes are saved to `%APPDATA%\XiaomiViewer\config.json`; font changes
 apply immediately. The configuration file is next to a log file that is worth
 reading first if a camera will not connect.
 
+**View -> Always on top** keeps the viewer above other windows. The checkable
+menu item applies immediately and is available even before signing in. It is
+off by default, and your choice is restored on the next launch.
+
 The Windows font selector uses installed system and per-user TrueType fonts and
 displays their friendly names. ProggyClean uses Dear ImGui's embedded 13-pixel
 bitmap font and keeps its fixed size.

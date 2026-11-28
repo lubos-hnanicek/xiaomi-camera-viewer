@@ -244,10 +244,9 @@ std::filesystem::path AppConfig::logPath() {
     return directory() / L"xiaomi-viewer.log";
 }
 
-AppConfig AppConfig::load() {
+AppConfig AppConfig::load(const std::filesystem::path& path) {
     AppConfig config;
 
-    const auto path = configPath();
     std::ifstream file(path);
     if (!file.is_open()) {
         return config;
@@ -302,6 +301,7 @@ AppConfig AppConfig::load() {
 
     config.layout = layoutFromInt(root.value("layout", 3));
     config.showCameraControls = root.value("show_camera_controls", true);
+    config.alwaysOnTop = root.value("always_on_top", false);
     config.uiScale = root.value("ui_scale", 1.0f);
     const std::string uiFontNameValue = root.value("ui_font", std::string{"ProggyVector"});
     config.uiFontName = uiFontNameValue;
@@ -327,13 +327,13 @@ AppConfig AppConfig::load() {
     // happens once and a later edit of the file is read as intended.
     if (version < kConfigVersion) {
         XV_INFO("upgrading the config from version {} to {}", version, kConfigVersion);
-        config.save();
+        config.save(path);
     }
 
     return config;
 }
 
-bool AppConfig::save() const {
+bool AppConfig::save(const std::filesystem::path& path) const {
     Json root;
 
     root["account"] = Json{
@@ -360,6 +360,7 @@ bool AppConfig::save() const {
     root["version"] = kConfigVersion;
     root["layout"] = static_cast<int>(layout);
     root["show_camera_controls"] = showCameraControls;
+    root["always_on_top"] = alwaysOnTop;
     root["ui_scale"] = uiScale;
     root["ui_font"] = uiFontName;
     root["ui_font_size"] = uiFontSize;
@@ -383,8 +384,6 @@ bool AppConfig::save() const {
             {"maximized", window.maximized},
         };
     }
-
-    const auto path = configPath();
 
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);

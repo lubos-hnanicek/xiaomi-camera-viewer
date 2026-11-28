@@ -33,4 +33,6 @@ struct CaptionLayout {
 // maximize button; everything else is ordinary client area.
 LRESULT hitTest(HWND window, POINT screenPoint, const CaptionLayout& caption);
 
+[[nodiscard]] bool setAlwaysOnTop(HWND window, bool enabled);
+
 } // namespace xv::frameless

@@ -69,6 +69,11 @@ RECT clientRectFor(HWND window, const RECT& proposed) {
     return client;
 }
 
+bool setAlwaysOnTop(HWND window, bool enabled) {
+    return ::SetWindowPos(window, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) != 0;
+}
+
 LRESULT hitTest(HWND window, POINT screenPoint, const CaptionLayout& caption) {
     POINT point = screenPoint;
     if (::ScreenToClient(window, &point) == 0) {

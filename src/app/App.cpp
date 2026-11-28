@@ -648,6 +648,13 @@ bool App::createWindow(HINSTANCE instance, int showCommand, std::string& error) 
         return false;
     }
 
+    if (!frameless::setAlwaysOnTop(window_, config_.alwaysOnTop)) {
+        error = std::format("Could not apply Always on top (Windows error {}).", ::GetLastError());
+        ::DestroyWindow(window_);
+        window_ = nullptr;
+        return false;
+    }
+
     // The caption is drawn by the app, so the only frame left to Windows is the
     // resize border. Dark mode still matters for the fraction of a second before
     // the first frame, and for the shadow's tint.
@@ -739,6 +746,32 @@ void App::rememberPlacement() {
     config_.window.maximized =
         placement.showCmd == SW_SHOWMAXIMIZED ||
         (placement.showCmd == SW_SHOWMINIMIZED && (placement.flags & WPF_RESTORETOMAXIMIZED) != 0);
+}
+
+void App::setAlwaysOnTop(bool value) {
+    if (value == config_.alwaysOnTop) {
+        return;
+    }
+
+    std::string error;
+    if (!frameless::setAlwaysOnTop(window_, value)) {
+        error = std::format("Could not change Always on top (Windows error {}).", ::GetLastError());
+    } else {
+        const bool previous = config_.alwaysOnTop;
+        config_.alwaysOnTop = value;
+        if (config_.save()) {
+            return;
+        }
+        config_.alwaysOnTop = previous;
+        error = "Could not save Always on top. See the application log for details.";
+        if (!frameless::setAlwaysOnTop(window_, previous)) {
+            error +=
+                std::format(" Could not restore Always on top (Windows error {}).", ::GetLastError());
+        }
+    }
+
+    XV_ERROR("{}", error);
+    ::MessageBoxA(window_, error.c_str(), "Always on top", MB_OK | MB_ICONERROR);
 }
 
 // Fullscreen is a plain, unzoomed window sized to the exact monitor bounds
@@ -1193,8 +1226,8 @@ void App::drawMenuBar() {
         ImGui::EndMenu();
     }
 
-    if (signedIn_) {
-        if (ImGui::BeginMenu("View")) {
+    if (ImGui::BeginMenu("View")) {
+        if (signedIn_) {
             if (ImGui::MenuItem("Live grid", nullptr, screen_ == Screen::Grid)) {
                 leavePlayerScreens();
                 screen_ = Screen::Grid;
@@ -1240,13 +1273,20 @@ void App::drawMenuBar() {
             }
 
             ImGui::Separator();
+        }
+        if (ImGui::MenuItem("Always on top", nullptr, config_.alwaysOnTop)) {
+            setAlwaysOnTop(!config_.alwaysOnTop);
+        }
+        if (signedIn_) {
             if (ImGui::MenuItem("Fullscreen", "F11", fullscreen_)) {
                 setFullscreen(!fullscreen_);
             }
             ImGui::MenuItem("Log", nullptr, &showLogWindow_);
-            ImGui::EndMenu();
         }
+        ImGui::EndMenu();
+    }
 
+    if (signedIn_) {
         // Neither player screen has live streams to act on: both stopped them to
         // get the camera to themselves.
         if (ImGui::BeginMenu("Streams",
