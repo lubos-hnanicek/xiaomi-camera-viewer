@@ -176,7 +176,8 @@ if ($TestsOnly) {
     Write-Step "Building native tests with at most $Jobs parallel compilations"
     & $cmake --build $BuildDir --config $Configuration `
         --target recording_timeline_tests camera_channel_tests camera_diagnostics_tests `
-            miot_model_tests program_installer_tests program_update_native_tests --parallel $Jobs
+            always_on_top_tests miot_model_tests program_installer_tests `
+            program_update_native_tests --parallel $Jobs
     if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
 
     Write-Step "Running native tests"
