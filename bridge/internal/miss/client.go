@@ -91,6 +91,9 @@ const (
 	ModelMoc006 = "mxiang.camera.moc006" // CW300, global/EU
 )
 
+// ModelHLC7 is the Mi Camera 2K Magnetic Mount, documented to use CS2 over UDP.
+const ModelHLC7 = "isa.camera.hlc7"
+
 // Config is everything needed to open a session, as resolved from the cloud.
 type Config struct {
 	Host          string
@@ -115,7 +118,7 @@ func Dial(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("miss: shared key: %w", err)
 	}
 
-	conn, err := cs2.Dial(cfg.Host, cfg.Transport)
+	conn, err := cs2.Dial(cfg.Host, resolveTransport(cfg.Model, cfg.Transport))
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +129,16 @@ func Dial(cfg Config) (*Client, error) {
 	}
 
 	return &Client{conn: conn, key: key, model: cfg.Model}, nil
+}
+
+func resolveTransport(model, transport string) string {
+	if transport != "" {
+		return transport
+	}
+	if model == ModelHLC7 {
+		return "udp"
+	}
+	return transport
 }
 
 // login proves to the camera that the cloud vouched for our ephemeral key.

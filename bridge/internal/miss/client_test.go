@@ -65,6 +65,29 @@ func TestResolveQuality(t *testing.T) {
 	}
 }
 
+func TestResolveTransport(t *testing.T) {
+	tests := []struct {
+		name      string
+		model     string
+		transport string
+		want      string
+	}{
+		{"automatic for other model", ModelC200, "", ""},
+		{"automatic for hlc7", ModelHLC7, "", "udp"},
+		{"explicit udp for hlc7", ModelHLC7, "udp", "udp"},
+		{"explicit tcp for hlc7", ModelHLC7, "tcp", "tcp"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := resolveTransport(tt.model, tt.transport); got != tt.want {
+				t.Errorf("resolveTransport(%q, %q) = %q, want %q",
+					tt.model, tt.transport, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMediaStartBody(t *testing.T) {
 	tests := []struct {
 		name      string

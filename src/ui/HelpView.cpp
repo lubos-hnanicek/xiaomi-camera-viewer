@@ -293,7 +293,7 @@ void drawCameras() {
               "that model, which is not the same number on every model. If a camera gives no "
               "picture, or a small one, on High, pick a numbered profile under Override instead.");
     aside("Transport can be forced to UDP or TCP for a network that mishandles one of them. Auto "
-          "is right almost always.");
+          "prefers UDP for HLC7; an explicit choice wins.");
 
     ImGui::SeparatorText("The Settings screen");
 

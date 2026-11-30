@@ -559,7 +559,22 @@ guessed:
 
 If a camera not in the table gives no picture or a small one on **High**, pick a
 numbered profile under **Override** in the Cameras view. `scripts/probe-quality.ps1`
-sweeps every profile against a real camera and reports what each returns.
+sweeps profiles against a real camera and reports every decoded resolution
+change. It can also compare transports. For the HLC7, compare profiles 2 and 3
+over automatic, UDP and TCP:
+
+```powershell
+.\scripts\probe-quality.ps1 -Did '<device-id>' -Qualities @('2','3') `
+    -Transports @('auto','udp','tcp') -SecondsPerRun 30 -CooldownSeconds 90
+```
+
+The report includes the negotiated transport and both output and decoder-surface
+sizes, including later changes. It reads viewer logs only; it does not capture
+the video payload or inspect the H.265 SPS, so a stable 640x360 result cannot
+distinguish a real SD stream from incorrect SPS dimensions. The script disables
+audio when the config supports it, backs up and restores the config and existing
+log, and waits between sessions so the camera can recover. Use `-ViewerPath` to
+point to an installed build; otherwise it uses the local RelWithDebInfo build.
 
 ## Experimental CW300 support
 
