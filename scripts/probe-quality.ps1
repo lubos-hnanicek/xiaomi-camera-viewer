@@ -9,12 +9,17 @@
     combination with only the chosen camera enabled. It reports negotiated
     transport and every decoded output/surface size transition in the app log.
 
+    By default, the target is selected by model from the local XiaomiViewer
+    config. If multiple cameras match, the script prompts for one by name.
+    -Did remains available as an explicit override.
+
     The real config and any existing app log are backed up and restored,
     including if this is interrupted. Close Xiaomi Viewer before running.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Did,
+    [string]$Did,
+    [string]$Model = 'isa.camera.hlc7',
     [string[]]$Qualities = @('0', '1', '2', '3', '4', '5'),
     [int]$SecondsPerRun = 14,
     [ValidateSet('current', 'auto', 'udp', 'tcp')][string[]]$Transports = @('current'),
@@ -37,6 +42,72 @@ $logBackupPath = "$logPath.probe-backup"
 
 if (-not (Test-Path $exe -PathType Leaf)) { throw "Viewer executable not found: $exe" }
 if (-not (Test-Path $configPath)) { throw "No config at $configPath" }
+
+$selectionConfig = Get-Content $configPath -Raw | ConvertFrom-Json
+$configuredCameras = @($selectionConfig.cameras)
+$targetDid = $Did
+if ([string]::IsNullOrWhiteSpace($targetDid)) {
+    if ([string]::IsNullOrWhiteSpace($Model)) {
+        throw 'Model cannot be empty when -Did is omitted.'
+    }
+
+    $matchingCameras = @(
+        $configuredCameras | Where-Object {
+            $_.model -eq $Model -and -not [string]::IsNullOrWhiteSpace([string]$_.did)
+        }
+    )
+    $targets = @(
+        $matchingCameras | Group-Object -Property did | ForEach-Object {
+            $camera = $_.Group[0]
+            $label = [string]$camera.name
+            if ([string]::IsNullOrWhiteSpace($label)) {
+                $label = [string]$camera.model
+            }
+            [PSCustomObject]@{
+                Did   = [string]$_.Name
+                Label = $label
+            }
+        }
+    )
+
+    if ($targets.Count -eq 0) {
+        throw "No camera with model '$Model' found in the XiaomiViewer config. Add or refresh it in XiaomiViewer, then rerun the probe."
+    }
+
+    if ($targets.Count -gt 1) {
+        Write-Host "Multiple cameras with model '$Model' are configured. Choose by name:" -ForegroundColor Yellow
+        for ($targetIndex = 0; $targetIndex -lt $targets.Count; $targetIndex++) {
+            Write-Host "  $($targetIndex + 1). $($targets[$targetIndex].Label)"
+        }
+        $selection = Read-Host 'Camera number'
+        if ($selection -notmatch '^\d+$') {
+            throw 'Enter one of the listed camera numbers.'
+        }
+        $targetIndex = [int]$selection - 1
+        if ($targetIndex -lt 0 -or $targetIndex -ge $targets.Count) {
+            throw 'Camera selection is outside the listed range.'
+        }
+        $target = $targets[$targetIndex]
+    } else {
+        $target = $targets[0]
+    }
+    $targetDid = $target.Did
+    Write-Host "Using configured camera '$($target.Label)' ($Model)." -ForegroundColor Cyan
+} else {
+    $target = @(
+        $configuredCameras | Where-Object { [string]$_.did -eq $targetDid }
+    ) | Select-Object -First 1
+    if ($null -eq $target) {
+        throw 'No configured camera matches the supplied -Did.'
+    }
+    $label = if ([string]::IsNullOrWhiteSpace([string]$target.name)) {
+        [string]$target.model
+    } else {
+        [string]$target.name
+    }
+    Write-Host "Using explicitly selected camera '$label'." -ForegroundColor Cyan
+}
+
 if (Get-Process -Name 'XiaomiViewer' -ErrorAction SilentlyContinue) {
     throw 'Close Xiaomi Viewer before running this probe.'
 }
@@ -76,7 +147,7 @@ try {
 
         $found = $false
         foreach ($cam in $config.cameras) {
-            if ($cam.did -eq $Did) {
+            if ([string]$cam.did -eq $targetDid) {
                 $cam.enabled = $true
                 $cam.quality = $case.Quality
                 if ($cam.PSObject.Properties['audio']) {
@@ -92,7 +163,7 @@ try {
                 $cam.enabled = $false
             }
         }
-        if (-not $found) { throw "No camera with did $Did in the config." }
+        if (-not $found) { throw 'Selected camera was not found in the saved config.' }
 
         $config | ConvertTo-Json -Depth 10 | Set-Content $configPath -Encoding UTF8
         Remove-Item $logPath -ErrorAction SilentlyContinue

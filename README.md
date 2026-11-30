@@ -560,11 +560,13 @@ guessed:
 If a camera not in the table gives no picture or a small one on **High**, pick a
 numbered profile under **Override** in the Cameras view. `scripts/probe-quality.ps1`
 sweeps profiles against a real camera and reports every decoded resolution
-change. It can also compare transports. For the HLC7, compare profiles 2 and 3
-over automatic, UDP and TCP:
+change. It can also compare transports. For the HLC7, the script finds the camera
+in the local XiaomiViewer config by model, so the user does not need to know its
+DID. If multiple HLC7 cameras are configured, it prompts for one by name. Compare
+profiles 2 and 3 over automatic, UDP and TCP:
 
 ```powershell
-.\scripts\probe-quality.ps1 -Did '<device-id>' -Qualities @('2','3') `
+.\scripts\probe-quality.ps1 -Qualities @('2','3') `
     -Transports @('auto','udp','tcp') -SecondsPerRun 30 -CooldownSeconds 90
 ```
 
