@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <future>
 #include <memory>
@@ -75,6 +76,30 @@ struct CameraStream {
     bool miotRefreshQueued = false;
     std::string miotError;
     std::string miotBusyLabel;
+    struct QualityProfileTestResult {
+        enum class State {
+            Untested,
+            Testing,
+            Complete,
+        };
+
+        State state = State::Untested;
+        std::vector<std::string> resolutions;
+        std::string codec;
+        std::string protocol;
+        std::string message;
+    };
+
+    struct QualityProfileTest {
+        bool open = false;
+        bool started = false;
+        std::string originalQuality;
+        std::string error;
+        int activeProfile = -1;
+        bool copied = false;
+        std::chrono::steady_clock::time_point deadline{};
+        std::array<QualityProfileTestResult, 6> results{};
+    } qualityProfileTest;
 };
 
 enum class Screen {

@@ -55,6 +55,17 @@ void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig a
     camera_ = std::move(camera);
     account_ = std::move(account);
 
+    {
+        std::scoped_lock lock(statusMutex_);
+        status_.host.clear();
+        status_.protocol.clear();
+        status_.codec.clear();
+        status_.width = 0;
+        status_.height = 0;
+        status_.framesDecoded = 0;
+        status_.audio.clear();
+    }
+
     stopping_.store(false, std::memory_order_release);
     permanent_.store(false, std::memory_order_release);
     running_.store(true, std::memory_order_release);
@@ -173,6 +184,7 @@ bool StreamWorker::session(D3D11Context& gpu) {
     {
         std::scoped_lock lock(statusMutex_);
         status_.host = info.value("host", std::string());
+        status_.protocol = info.value("protocol", std::string());
     }
     setStatus(StreamState::Streaming, "Waiting for the first keyframe");
 
@@ -235,8 +247,13 @@ bool StreamWorker::session(D3D11Context& gpu) {
             }
             sawKeyframe = true;
             setStatus(StreamState::Streaming, "Live");
+            const char* codec = meta.codec == XMB_CODEC_H265 ? "H.265" : "H.264";
+            {
+                std::scoped_lock lock(statusMutex_);
+                status_.codec = codec;
+            }
             XV_INFO("{}: first keyframe, codec={}", camera_.label(),
-                    meta.codec == XMB_CODEC_H265 ? "H.265" : "H.264");
+                    codec);
         }
 
         // Recording takes the camera's bytes, not the decoder's picture, so it

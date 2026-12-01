@@ -558,12 +558,18 @@ guessed:
 | CW300 global/EU `mxiang.camera.moc006` | 848x480 | 848x480 | 2560x1440 |
 
 If a camera not in the table gives no picture or a small one on **High**, pick a
-numbered profile under **Override** in the Cameras view. `scripts/probe-quality.ps1`
-sweeps profiles against a real camera and reports every decoded resolution
-change. It can also compare transports. For the HLC7, the script finds the camera
-in the local XiaomiViewer config by model, so the user does not need to know its
-DID. If multiple HLC7 cameras are configured, it prompts for one by name. Compare
-profiles 2 and 3 over automatic, UDP and TCP:
+numbered profile under **Override** in the Cameras view. The **Test numbered
+profiles...** action in the Quality menu guides through profiles 0-5 one at a
+time, reporting decoded sizes, codec and negotiated transport. Tests are
+temporary unless **Use** is chosen for a measured result; **Close and restore**
+returns to the original quality. Reported dimensions come from decoded frames
+and may reflect incorrect H.265 SPS data.
+
+`scripts/probe-quality.ps1` can also sweep profiles and compare transports. For
+the HLC7, the script finds the camera in the local XiaomiViewer config by model,
+so the user does not need to know its DID. If multiple HLC7 cameras are
+configured, it prompts for one by name. Compare profiles 2 and 3 over automatic,
+UDP and TCP:
 
 ```powershell
 .\scripts\probe-quality.ps1 -Qualities @('2','3') `

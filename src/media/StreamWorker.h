@@ -48,6 +48,8 @@ public:
         // Where the camera actually answered, which is not the configured
         // address when it had to be found on the network.
         std::string host;
+        std::string protocol;
+        std::string codec;
         uint64_t framesDecoded = 0;
         uint64_t framesReceived = 0;
         uint64_t bytesReceived = 0;

@@ -292,6 +292,11 @@ void drawCameras() {
     paragraph("Quality is per camera. High picks the profile that means the full resolution on "
               "that model, which is not the same number on every model. If a camera gives no "
               "picture, or a small one, on High, pick a numbered profile under Override instead.");
+    paragraph("Test numbered profiles in the Quality menu to compare profiles 0 through 5 one at "
+              "a time. Each test restarts only that camera's stream and reports decoded size, "
+              "codec and negotiated transport. Close and restore returns to the original quality; "
+              "Use saves a measured profile.");
+    aside("Reported sizes come from decoded frames and may reflect incorrect H.265 SPS data.");
     aside("Transport can be forced to UDP or TCP for a network that mishandles one of them. Auto "
           "prefers UDP for HLC7; an explicit choice wins.");
 
