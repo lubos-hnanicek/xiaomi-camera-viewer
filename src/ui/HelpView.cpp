@@ -296,6 +296,12 @@ void drawCameras() {
               "a time. Each test restarts only that camera's stream and reports decoded size, "
               "codec and negotiated transport. Close and restore returns to the original quality; "
               "Use saves a measured profile.");
+    paragraph("Capture saves up to 10 seconds or 32 MiB of raw H.265 from a fresh stream, waiting "
+              "up to 30 seconds for video to arrive. Files are kept under the recordings folder in "
+              "Raw captures. The app analyzes each capture locally with FFmpeg and includes the "
+              "probe and decode results in Copy results.");
+    aside("A raw capture may contain private camera video. It stays on this PC; never upload the "
+          ".h265 file. Share only the copied text output.");
     aside("Reported sizes come from decoded frames and may reflect incorrect H.265 SPS data.");
     aside("Transport can be forced to UDP or TCP for a network that mishandles one of them. Auto "
           "prefers UDP for HLC7; an explicit choice wins.");

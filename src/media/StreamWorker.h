@@ -4,17 +4,18 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
-
-#include <filesystem>
 
 #include "bridge/Bridge.h"
 #include "config/Config.h"
 #include "media/AudioDecoder.h"
 #include "media/AudioPlayer.h"
 #include "media/GlobalRecorder.h"
+#include "media/RawVideoCapture.h"
 #include "media/Recorder.h"
 #include "media/VideoDecoder.h"
 #include "render/VideoFrameTexture.h"
@@ -42,6 +43,19 @@ const char* streamStateName(StreamState state);
 // growing latency on a live view.
 class StreamWorker {
 public:
+    enum class RawCaptureState {
+        Idle,
+        Waiting,
+        Capturing,
+        Complete,
+        Interrupted,
+        Failed,
+    };
+
+    static constexpr auto kRawCaptureDuration = std::chrono::seconds(10);
+    static constexpr auto kRawCaptureStartTimeout = std::chrono::seconds(30);
+    static constexpr uint64_t kRawCaptureMaxBytes = 32ull * 1024 * 1024;
+
     struct Status {
         StreamState state = StreamState::Idle;
         std::string message;
@@ -71,6 +85,15 @@ public:
         std::string recordingError;
         uint64_t recordedBytes = 0;
         int64_t recordedMs = 0;
+
+        RawCaptureState rawCaptureState = RawCaptureState::Idle;
+        std::string rawCaptureFile;
+        std::string rawCaptureMessage;
+        std::string rawCaptureCodec;
+        uint64_t rawCaptureAccessUnits = 0;
+        uint64_t rawCaptureKeyframes = 0;
+        uint64_t rawCaptureBytes = 0;
+        int rawCaptureElapsedMs = 0;
     };
 
     StreamWorker() = default;
@@ -79,7 +102,8 @@ public:
     StreamWorker(const StreamWorker&) = delete;
     StreamWorker& operator=(const StreamWorker&) = delete;
 
-    void start(D3D11Context& gpu, CameraConfig camera, AccountConfig account);
+    void start(D3D11Context& gpu, CameraConfig camera, AccountConfig account,
+               std::optional<std::filesystem::path> rawCapturePath = std::nullopt);
     void stop();
 
     [[nodiscard]] bool running() const { return running_.load(std::memory_order_acquire); }
@@ -108,6 +132,8 @@ public:
     [[nodiscard]] bool recordingRequested() const {
         return recordRequested_.load(std::memory_order_acquire);
     }
+
+    void stopRawVideoCapture();
 
     // Attaches this logical live view to an app-level multi-track recording.
     // The recorder outlives every worker; detach only stops future submissions.
@@ -152,6 +178,9 @@ private:
     void abandonRecording(const std::string& error);
     void finishRecording();
     void publishRecordingStatus();
+    void publishRawCaptureStatus(RawCaptureState state, const std::string& message,
+                                 const std::string& codec, uint64_t accessUnits,
+                                 uint64_t keyframes, uint64_t bytes, int elapsedMs);
     [[nodiscard]] std::string recordingFileName(
         std::chrono::system_clock::time_point recordingStartUtc) const;
 
@@ -203,6 +232,9 @@ private:
     std::mutex recordMutex_;
     std::filesystem::path recordDirectory_;
     Recorder recorder_;
+    std::optional<std::filesystem::path> rawCapturePath_;
+    std::chrono::steady_clock::time_point rawCaptureDeadline_{};
+    std::atomic<bool> rawCaptureStopRequested_{false};
 
     // Unlike the per-camera recorder, the global recorder is fed by several
     // reader threads. These fields are only an attachment; the recorder copies

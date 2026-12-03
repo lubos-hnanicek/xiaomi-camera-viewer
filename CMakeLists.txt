@@ -164,6 +164,8 @@ add_executable(XiaomiViewer WIN32
     src/media/AudioPlayer.cpp
     src/media/GlobalRecorder.cpp
     src/media/MatroskaMuxer.cpp
+    src/media/RawVideoCapture.cpp
+    src/media/RawVideoAnalysis.cpp
     src/media/RecordingPlayer.cpp
     src/media/Recorder.cpp
     src/media/SdPlayer.cpp
@@ -370,6 +372,22 @@ if(BUILD_TESTING)
         target_compile_options(recording_timeline_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
     endif()
     add_test(NAME recording_timeline COMMAND recording_timeline_tests)
+
+    add_executable(raw_video_capture_tests
+        tests/RawVideoCaptureTests.cpp
+        src/media/RawVideoCapture.cpp
+        src/media/RawVideoAnalysis.cpp)
+    target_include_directories(raw_video_capture_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(raw_video_capture_tests PRIVATE ffmpeg)
+    if(MSVC)
+        target_compile_options(raw_video_capture_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    foreach(dll avcodec-63 avformat-63 avutil-61 swresample-7)
+        add_custom_command(TARGET raw_video_capture_tests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${FFMPEG_DIR}/bin/${dll}.dll" "$<TARGET_FILE_DIR:raw_video_capture_tests>")
+    endforeach()
+    add_test(NAME raw_video_capture COMMAND raw_video_capture_tests)
 
     # Config.cpp brings its own dependencies rather than the whole app: the
     # channel mapping under test is model knowledge, and worth pinning because

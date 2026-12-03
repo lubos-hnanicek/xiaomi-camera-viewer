@@ -49,11 +49,17 @@ StreamWorker::~StreamWorker() {
     stop();
 }
 
-void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig account) {
+void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig account,
+                         std::optional<std::filesystem::path> rawCapturePath) {
     stop();
 
     camera_ = std::move(camera);
     account_ = std::move(account);
+    rawCapturePath_ = std::move(rawCapturePath);
+    rawCaptureDeadline_ =
+        rawCapturePath_ ? std::chrono::steady_clock::now() + kRawCaptureStartTimeout
+                        : std::chrono::steady_clock::time_point{};
+    rawCaptureStopRequested_.store(false, std::memory_order_release);
 
     {
         std::scoped_lock lock(statusMutex_);
@@ -64,6 +70,21 @@ void StreamWorker::start(D3D11Context& gpu, CameraConfig camera, AccountConfig a
         status_.height = 0;
         status_.framesDecoded = 0;
         status_.audio.clear();
+
+        if (rawCapturePath_) {
+            status_.rawCaptureState = RawCaptureState::Waiting;
+            status_.rawCaptureFile = rawCapturePath_->filename().string();
+            status_.rawCaptureMessage = "Waiting for the camera stream";
+            status_.rawCaptureCodec.clear();
+            status_.rawCaptureAccessUnits = 0;
+            status_.rawCaptureKeyframes = 0;
+            status_.rawCaptureBytes = 0;
+            status_.rawCaptureElapsedMs = 0;
+        } else if (status_.rawCaptureState == RawCaptureState::Waiting ||
+                   status_.rawCaptureState == RawCaptureState::Capturing) {
+            status_.rawCaptureState = RawCaptureState::Interrupted;
+            status_.rawCaptureMessage = "Stream restarted before capture completed";
+        }
     }
 
     stopping_.store(false, std::memory_order_release);
@@ -89,6 +110,13 @@ void StreamWorker::stop() {
 
     running_.store(false, std::memory_order_release);
 
+    if (rawCapturePath_) {
+        rawCapturePath_.reset();
+        rawCaptureStopRequested_.store(false, std::memory_order_release);
+        publishRawCaptureStatus(RawCaptureState::Interrupted,
+                                "Stream stopped before capture began", "", 0, 0, 0, 0);
+    }
+
     std::scoped_lock lock(frameMutex_);
     if (pendingFrame_ != nullptr) {
         av_frame_free(&pendingFrame_);
@@ -98,8 +126,22 @@ void StreamWorker::stop() {
 void StreamWorker::run(D3D11Context* gpu) {
     int attempt = 0;
 
+    const auto expirePendingRawCapture = [this] {
+        if (!rawCapturePath_ || std::chrono::steady_clock::now() < rawCaptureDeadline_) {
+            return;
+        }
+
+        rawCapturePath_.reset();
+        rawCaptureStopRequested_.store(false, std::memory_order_release);
+        publishRawCaptureStatus(RawCaptureState::Failed,
+                                "The stream did not connect before the capture timed out",
+                                "", 0, 0, 0, 0);
+    };
+
     while (!stopping_.load(std::memory_order_acquire)) {
+        expirePendingRawCapture();
         const bool connected = session(*gpu);
+        expirePendingRawCapture();
 
         if (stopping_.load(std::memory_order_acquire)) {
             break;
@@ -110,6 +152,12 @@ void StreamWorker::run(D3D11Context* gpu) {
         // spinner.
         if (permanent_.load(std::memory_order_acquire)) {
             XV_WARN("{}: not retrying, the failure is permanent", camera_.label());
+            if (rawCapturePath_) {
+                rawCapturePath_.reset();
+                publishRawCaptureStatus(
+                    RawCaptureState::Failed,
+                    "The stream could not connect; no raw capture was started", "", 0, 0, 0, 0);
+            }
             running_.store(false, std::memory_order_release);
             return;
         }
@@ -190,6 +238,48 @@ bool StreamWorker::session(D3D11Context& gpu) {
 
     setCurrentStream(stream);
 
+    std::optional<std::filesystem::path> rawCapturePath = std::move(rawCapturePath_);
+    rawCapturePath_.reset();
+    const auto rawCaptureDeadline = rawCaptureDeadline_;
+    RawVideoCapture rawCapture;
+    bool rawCapturePending = rawCapturePath.has_value();
+    bool rawCaptureActive = false;
+    bool rawCaptureClockStarted = false;
+    auto rawCaptureStartedAt = std::chrono::steady_clock::time_point{};
+    uint64_t rawCaptureAccessUnits = 0;
+    uint64_t rawCaptureKeyframes = 0;
+    std::string rawCaptureCodec;
+
+    const auto rawCaptureElapsedMs = [&] {
+        if (!rawCaptureClockStarted) {
+            return 0;
+        }
+        return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - rawCaptureStartedAt)
+                                    .count());
+    };
+    const auto finishRawCapture = [&](RawCaptureState state, const std::string& message) {
+        if (!rawCapturePending && !rawCaptureActive) {
+            return;
+        }
+
+        std::string closeError;
+        if (!rawCapture.close(closeError)) {
+            state = RawCaptureState::Failed;
+        }
+        const std::string finalMessage = closeError.empty() ? message : closeError;
+        publishRawCaptureStatus(state, finalMessage, rawCaptureCodec, rawCaptureAccessUnits,
+                                rawCaptureKeyframes, rawCapture.bytesWritten(),
+                                rawCaptureElapsedMs());
+        rawCapturePending = false;
+        rawCaptureActive = false;
+    };
+
+    if (rawCapturePending) {
+        publishRawCaptureStatus(RawCaptureState::Waiting,
+                                "Connected; waiting for H.265 video packets", "", 0, 0, 0, 0);
+    }
+
     VideoDecoder decoder;
     std::vector<uint8_t> buffer;
     XmbFrame meta{};
@@ -210,6 +300,14 @@ bool StreamWorker::session(D3D11Context& gpu) {
         if (!Bridge::instance().readFrame(stream, buffer, meta)) {
             break;
         }
+        if (rawCaptureStopRequested_.exchange(false, std::memory_order_acq_rel)) {
+            finishRawCapture(RawCaptureState::Interrupted, "Capture stopped by the user");
+        }
+        if (rawCapturePending &&
+            std::chrono::steady_clock::now() >= rawCaptureDeadline) {
+            finishRawCapture(RawCaptureState::Failed,
+                             "No H.265 video packet arrived before the capture timed out");
+        }
         if (meta.size == 0) {
             continue; // buffer was grown; the frame itself was dropped
         }
@@ -229,6 +327,73 @@ bool StreamWorker::session(D3D11Context& gpu) {
         }
 
         sawVideo = true;
+
+        if (rawCapturePending) {
+            const char* codec = meta.codec == XMB_CODEC_H265
+                                    ? "H.265"
+                                    : meta.codec == XMB_CODEC_H264 ? "H.264" : "Unknown";
+            rawCaptureCodec = codec;
+            if (std::chrono::steady_clock::now() >= rawCaptureDeadline) {
+                finishRawCapture(RawCaptureState::Failed,
+                                 "No H.265 video packet arrived before the capture timed out");
+            } else if (meta.codec != XMB_CODEC_H265) {
+                finishRawCapture(RawCaptureState::Failed,
+                                 "The camera sent H.264; no H.265 capture file was written");
+            } else {
+                std::string error;
+                if (!rawCapture.open(*rawCapturePath, error)) {
+                    finishRawCapture(RawCaptureState::Failed, error);
+                } else {
+                    rawCapturePending = false;
+                    rawCaptureActive = true;
+                    rawCaptureClockStarted = true;
+                    rawCaptureStartedAt = std::chrono::steady_clock::now();
+                    publishRawCaptureStatus(RawCaptureState::Capturing,
+                                            "Capturing H.265 video packets", rawCaptureCodec,
+                                            rawCaptureAccessUnits, rawCaptureKeyframes,
+                                            rawCapture.bytesWritten(), rawCaptureElapsedMs());
+                }
+            }
+        }
+
+        if (rawCaptureActive) {
+            if (meta.codec != XMB_CODEC_H265) {
+                finishRawCapture(RawCaptureState::Failed,
+                                 "The video codec changed during the H.265 capture");
+            } else if (std::chrono::steady_clock::now() - rawCaptureStartedAt >=
+                       kRawCaptureDuration) {
+                finishRawCapture(RawCaptureState::Complete, "10-second H.265 capture complete");
+            } else if (meta.size > kRawCaptureMaxBytes - rawCapture.bytesWritten()) {
+                finishRawCapture(RawCaptureState::Complete,
+                                 "32 MiB H.265 capture limit reached");
+            } else {
+                std::string error;
+                if (!rawCapture.write(buffer.data(), meta.size, error)) {
+                    finishRawCapture(RawCaptureState::Failed, error);
+                } else {
+                    ++rawCaptureAccessUnits;
+                    if (meta.keyframe != 0) {
+                        ++rawCaptureKeyframes;
+                    }
+                    publishRawCaptureStatus(
+                        RawCaptureState::Capturing, "Capturing H.265 video packets",
+                        rawCaptureCodec, rawCaptureAccessUnits, rawCaptureKeyframes,
+                        rawCapture.bytesWritten(), rawCaptureElapsedMs());
+                    if (rawCapture.bytesWritten() >= kRawCaptureMaxBytes) {
+                        finishRawCapture(RawCaptureState::Complete,
+                                         "32 MiB H.265 capture limit reached");
+                    } else if (std::chrono::steady_clock::now() - rawCaptureStartedAt >=
+                               kRawCaptureDuration) {
+                        finishRawCapture(RawCaptureState::Complete,
+                                         "10-second H.265 capture complete");
+                    }
+                }
+            }
+        }
+
+        if (rawCapturePending || rawCaptureActive) {
+            continue;
+        }
 
         if (!decoder.isOpen()) {
             std::string error;
@@ -267,6 +432,18 @@ bool StreamWorker::session(D3D11Context& gpu) {
         {
             std::scoped_lock lock(statusMutex_);
             status_.framesDecoded = decoder.framesDecoded();
+        }
+    }
+
+    if (rawCapturePending || rawCaptureActive) {
+        if (rawCaptureStopRequested_.exchange(false, std::memory_order_acq_rel)) {
+            finishRawCapture(RawCaptureState::Interrupted, "Capture stopped by the user");
+        } else if (stopping_.load(std::memory_order_acquire)) {
+            finishRawCapture(RawCaptureState::Interrupted,
+                             "The stream stopped before the capture completed");
+        } else {
+            finishRawCapture(RawCaptureState::Interrupted,
+                             "The stream ended before the capture completed");
         }
     }
 
@@ -453,6 +630,10 @@ void StreamWorker::stopRecording() {
     // The reader thread owns the file and closes it when it next looks, which is
     // on the next frame. Doing it here would mean two threads in one muxer.
     recordRequested_.store(false, std::memory_order_release);
+}
+
+void StreamWorker::stopRawVideoCapture() {
+    rawCaptureStopRequested_.store(true, std::memory_order_release);
 }
 
 void StreamWorker::attachGlobalRecorder(GlobalRecorder* recorder, std::string videoId,
@@ -660,6 +841,19 @@ void StreamWorker::publishRecordingStatus() {
     status_.recordingPath = recorder_.recording() ? recorder_.path().filename().string() : "";
     status_.recordedBytes = recorder_.bytesWritten();
     status_.recordedMs = recorder_.durationMs();
+}
+
+void StreamWorker::publishRawCaptureStatus(RawCaptureState state, const std::string& message,
+                                           const std::string& codec, uint64_t accessUnits,
+                                           uint64_t keyframes, uint64_t bytes, int elapsedMs) {
+    std::scoped_lock lock(statusMutex_);
+    status_.rawCaptureState = state;
+    status_.rawCaptureMessage = message;
+    status_.rawCaptureCodec = codec;
+    status_.rawCaptureAccessUnits = accessUnits;
+    status_.rawCaptureKeyframes = keyframes;
+    status_.rawCaptureBytes = bytes;
+    status_.rawCaptureElapsedMs = elapsedMs;
 }
 
 std::string StreamWorker::recordingFileName(

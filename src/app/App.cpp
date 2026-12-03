@@ -14,9 +14,11 @@
 #include <imgui_impl_win32.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <unordered_map>
 
 #include "app/Frameless.h"
@@ -2008,7 +2010,8 @@ void App::stopStreams(bool preserveGlobalRecording) {
     }
 }
 
-void App::restartStream(CameraStream& stream) {
+void App::restartStream(CameraStream& stream,
+                        std::optional<std::filesystem::path> rawCapturePath) {
     if (cameraDiagnostics_.busy() && stream.config.did == diagnosticCameraDid_) {
         return;
     }
@@ -2017,7 +2020,31 @@ void App::restartStream(CameraStream& stream) {
     }
     stream.texture.reset();
     if (stream.config.enabled) {
-        stream.worker->start(gpu_, stream.config, config_.account);
+        stream.worker->start(gpu_, stream.config, config_.account, std::move(rawCapturePath));
+    }
+}
+
+bool App::startRawVideoCapture(CameraStream& stream, const std::string& profile) {
+    if (!stream.worker || !stream.config.enabled ||
+        (cameraDiagnostics_.busy() && stream.config.did == diagnosticCameraDid_)) {
+        return false;
+    }
+
+    const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::system_clock::now().time_since_epoch())
+                               .count();
+    const std::string fileName = std::format("profile-{}-{}.h265", profile, timestamp);
+    const std::u8string utf8FileName(reinterpret_cast<const char8_t*>(fileName.data()),
+                                     fileName.size());
+    const std::filesystem::path path =
+        config_.recordingsDirectory() / "Raw captures" / std::filesystem::path(utf8FileName);
+    restartStream(stream, path);
+    return true;
+}
+
+void App::stopRawVideoCapture(CameraStream& stream) {
+    if (stream.worker) {
+        stream.worker->stopRawVideoCapture();
     }
 }
 

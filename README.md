@@ -565,6 +565,14 @@ temporary unless **Use** is chosen for a measured result; **Close and restore**
 returns to the original quality. Reported dimensions come from decoded frames
 and may reflect incorrect H.265 SPS data.
 
+Each profile also has a **Capture** action for a raw H.265 probe. It starts a
+fresh stream, waits up to 30 seconds for video, then saves up to 10 seconds or
+32 MiB of unchanged video access units under
+`<recording folder>\Raw captures`. The app automatically analyzes each capture
+locally with FFmpeg and includes probe and decode results in **Copy results**.
+Raw captures can contain private camera video and stay on this PC. Never upload
+the `.h265` file; share only the copied text output.
+
 `scripts/probe-quality.ps1` can also sweep profiles and compare transports. For
 the HLC7, the script finds the camera in the local XiaomiViewer config by model,
 so the user does not need to know its DID. If multiple HLC7 cameras are

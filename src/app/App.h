@@ -4,6 +4,8 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
@@ -18,6 +20,7 @@
 #include "config/Config.h"
 #include "media/AudioPlayer.h"
 #include "media/GlobalRecorder.h"
+#include "media/RawVideoAnalysis.h"
 #include "media/RecordingPlayer.h"
 #include "media/SdPlayer.h"
 #include "media/StreamWorker.h"
@@ -88,11 +91,23 @@ struct CameraStream {
         std::string codec;
         std::string protocol;
         std::string message;
+        std::string rawCaptureFile;
+        StreamWorker::RawCaptureState rawCaptureState = StreamWorker::RawCaptureState::Idle;
+        RawVideoAnalysisResult rawCaptureAnalysis;
+        uint64_t rawCaptureAccessUnits = 0;
+        uint64_t rawCaptureKeyframes = 0;
+        uint64_t rawCaptureBytes = 0;
+        int rawCaptureElapsedMs = 0;
+        bool rawCapture = false;
     };
 
     struct QualityProfileTest {
         bool open = false;
         bool started = false;
+        bool rawCapture = false;
+        bool rawCaptureStopRequested = false;
+        AsyncTask<RawVideoAnalysisResult> rawCaptureAnalysisTask;
+        int rawCaptureAnalysisProfile = -1;
         std::string originalQuality;
         std::string error;
         int activeProfile = -1;
@@ -196,7 +211,11 @@ public:
 
     void startStreams();
     void stopStreams(bool preserveGlobalRecording = false);
-    void restartStream(CameraStream& stream);
+    void restartStream(
+        CameraStream& stream,
+        std::optional<std::filesystem::path> rawCapturePath = std::nullopt);
+    [[nodiscard]] bool startRawVideoCapture(CameraStream& stream, const std::string& profile);
+    void stopRawVideoCapture(CameraStream& stream);
 
     // Records the camera's own stream to a Matroska file, or stops doing so.
     // Nothing is re-encoded, so this costs almost nothing and the file is exactly

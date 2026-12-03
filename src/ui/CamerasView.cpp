@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <format>
 #include <string>
+#include <system_error>
 
 #include "app/App.h"
 #include "app/Theme.h"
@@ -51,27 +52,52 @@ std::string resolutionSummary(const QualityProfileTestResult& result) {
     return summary;
 }
 
-void beginQualityProfileTest(App& app, CameraStream& stream, size_t profile) {
+void beginQualityProfileTest(App& app, CameraStream& stream, size_t profile,
+                             bool rawCapture = false) {
     QualityProfileTest& test = stream.qualityProfileTest;
-    if (profile >= test.results.size() || test.activeProfile >= 0) {
+    if (profile >= test.results.size() || test.activeProfile >= 0 ||
+        test.rawCaptureAnalysisTask.busy()) {
         return;
     }
 
     QualityProfileTestResult& result = test.results[profile];
     result = {};
     result.state = QualityProfileTestResult::State::Testing;
+    result.rawCapture = rawCapture;
     test.activeProfile = static_cast<int>(profile);
     test.started = true;
+    test.rawCapture = rawCapture;
+    test.rawCaptureStopRequested = false;
     test.error.clear();
     test.copied = false;
 
     stream.config.quality = kNumberedQualities[profile];
-    app.restartStream(stream);
+    if (rawCapture) {
+        if (!app.startRawVideoCapture(stream, kNumberedQualities[profile])) {
+            result.state = QualityProfileTestResult::State::Complete;
+            result.rawCaptureState = StreamWorker::RawCaptureState::Failed;
+            result.message = "Could not start the raw capture.";
+            test.error = result.message;
+            test.activeProfile = -1;
+            test.rawCapture = false;
+            return;
+        }
+    } else {
+        app.restartStream(stream);
+    }
     test.deadline = std::chrono::steady_clock::now() + kQualityProfileTestDuration;
 }
 
-void updateQualityProfileTest(CameraStream& stream) {
+void updateQualityProfileTest(App& app, CameraStream& stream) {
     QualityProfileTest& test = stream.qualityProfileTest;
+    if (auto analysis = test.rawCaptureAnalysisTask.poll()) {
+        const int profile = test.rawCaptureAnalysisProfile;
+        if (profile >= 0 && static_cast<size_t>(profile) < test.results.size()) {
+            test.results[static_cast<size_t>(profile)].rawCaptureAnalysis = *analysis;
+        }
+        test.rawCaptureAnalysisProfile = -1;
+    }
+
     if (test.activeProfile < 0 || !stream.worker) {
         return;
     }
@@ -82,14 +108,54 @@ void updateQualityProfileTest(CameraStream& stream) {
     if (!status.codec.empty()) {
         result.codec = status.codec;
     }
+    if (!status.rawCaptureCodec.empty()) {
+        result.codec = status.rawCaptureCodec;
+    }
     if (!status.protocol.empty()) {
         result.protocol = status.protocol;
+    }
+    if (!status.rawCaptureFile.empty()) {
+        result.rawCaptureFile = status.rawCaptureFile;
     }
     if (status.framesDecoded > 0 && status.width > 0 && status.height > 0) {
         const std::string resolution = std::format("{}x{}", status.width, status.height);
         if (result.resolutions.empty() || result.resolutions.back() != resolution) {
             result.resolutions.push_back(resolution);
         }
+    }
+
+    if (test.rawCapture) {
+        result.rawCaptureState = status.rawCaptureState;
+        result.rawCaptureAccessUnits = status.rawCaptureAccessUnits;
+        result.rawCaptureKeyframes = status.rawCaptureKeyframes;
+        result.rawCaptureBytes = status.rawCaptureBytes;
+        result.rawCaptureElapsedMs = status.rawCaptureElapsedMs;
+
+        if (status.rawCaptureState == StreamWorker::RawCaptureState::Complete ||
+            status.rawCaptureState == StreamWorker::RawCaptureState::Interrupted ||
+            status.rawCaptureState == StreamWorker::RawCaptureState::Failed) {
+            result.state = QualityProfileTestResult::State::Complete;
+            result.message = status.rawCaptureMessage.empty()
+                                 ? "The raw capture ended without a result."
+                                 : status.rawCaptureMessage;
+            if (result.rawCaptureBytes > 0 && !result.rawCaptureFile.empty()) {
+                const std::filesystem::path capturePath =
+                    app.config().recordingsDirectory() / "Raw captures" / result.rawCaptureFile;
+                test.rawCaptureAnalysisProfile = test.activeProfile;
+                try {
+                    test.rawCaptureAnalysisTask.start(
+                        [capturePath] { return analyzeRawVideoFile(capturePath); });
+                } catch (const std::system_error& error) {
+                    result.rawCaptureAnalysis.error =
+                        std::format("Could not start local analysis: {}", error.what());
+                    test.rawCaptureAnalysisProfile = -1;
+                }
+            }
+            test.activeProfile = -1;
+            test.rawCapture = false;
+            test.rawCaptureStopRequested = false;
+        }
+        return;
     }
 
     if (std::chrono::steady_clock::now() < test.deadline) {
@@ -109,6 +175,9 @@ void updateQualityProfileTest(CameraStream& stream) {
 
 void cancelQualityProfileTest(App& app, CameraStream& stream) {
     QualityProfileTest& test = stream.qualityProfileTest;
+    if (test.rawCapture && stream.worker) {
+        app.stopRawVideoCapture(stream);
+    }
     if (test.started && stream.config.quality != test.originalQuality) {
         stream.config.quality = test.originalQuality;
         app.restartStream(stream);
@@ -151,36 +220,76 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
         return;
     }
 
-    updateQualityProfileTest(stream);
+    updateQualityProfileTest(app, stream);
 
     bool popupOpen = test.open;
     bool closeRequested = false;
     bool applied = false;
+    bool reopenForCaptureStop = false;
     int profileToApply = -1;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(1000, 720));
     const bool popupVisible = ImGui::BeginPopupModal(
         "Test quality profiles", &popupOpen, ImGuiWindowFlags_AlwaysAutoResize);
     if (popupVisible) {
         ImGui::TextWrapped(
-            "Each numbered profile is tested for up to 30 seconds using the current transport. "
-            "Only this camera's stream is restarted. The saved quality is unchanged until you "
-            "choose Use.");
+            "Test measures decoding for 30 seconds. Capture writes up to 10 seconds or 32 MiB of "
+            "raw H.265 from a fresh stream. Only this camera restarts; saved quality is unchanged "
+            "until you choose Use.");
         ImGui::TextColored(theme::kMuted,
                            "Sizes come from decoded frames and may reflect incorrect H.265 SPS "
                            "dimensions.");
+        ImGui::TextColored(
+            theme::kMuted,
+            "The .h265 file may contain private camera video. It stays on this PC; do not upload "
+            "it. Share only the copied text results.");
         ImGui::Separator();
 
         if (test.activeProfile >= 0) {
             const auto now = std::chrono::steady_clock::now();
             const double total = static_cast<double>(kQualityProfileTestDuration.count());
             const double remaining = std::chrono::duration<double>(test.deadline - now).count();
-            const float progress = static_cast<float>(
-                std::clamp(1.0 - remaining / total, 0.0, 1.0));
             const StreamWorker::Status status = stream.worker->status();
-            ImGui::Text("Testing profile %d: %s", test.activeProfile,
-                        status.message.empty() ? streamStateName(status.state)
-                                               : status.message.c_str());
+            const bool captureStarted =
+                test.rawCapture &&
+                status.rawCaptureState == StreamWorker::RawCaptureState::Capturing;
+            const double progressDuration =
+                captureStarted
+                    ? static_cast<double>(StreamWorker::kRawCaptureDuration.count())
+                    : total;
+            const double elapsed =
+                captureStarted ? static_cast<double>(status.rawCaptureElapsedMs) / 1000.0
+                               : total - remaining;
+            const float progress =
+                static_cast<float>(std::clamp(elapsed / progressDuration, 0.0, 1.0));
+            const std::string statusMessage =
+                test.rawCapture
+                    ? (status.rawCaptureMessage.empty() ? "Waiting for camera packets"
+                                                        : status.rawCaptureMessage)
+                    : (status.message.empty() ? streamStateName(status.state) : status.message);
+            ImGui::Text("%s profile %s: %s", test.rawCapture ? "Capturing" : "Testing",
+                        kNumberedQualities[static_cast<size_t>(test.activeProfile)],
+                        statusMessage.c_str());
             ImGui::ProgressBar(progress, ImVec2(-1, 0));
-            if (ImGui::Button("Stop this profile")) {
+            if (test.rawCapture) {
+                ImGui::Text("Raw capture: %llu access units, %llu keyframes, %llu bytes, %.1f "
+                            "seconds",
+                            static_cast<unsigned long long>(status.rawCaptureAccessUnits),
+                            static_cast<unsigned long long>(status.rawCaptureKeyframes),
+                            static_cast<unsigned long long>(status.rawCaptureBytes),
+                            static_cast<double>(status.rawCaptureElapsedMs) / 1000.0);
+                if (!status.rawCaptureFile.empty()) {
+                    ImGui::Text("File: %s", status.rawCaptureFile.c_str());
+                }
+                if (!test.rawCaptureStopRequested && ImGui::Button("Stop capture")) {
+                    app.stopRawVideoCapture(stream);
+                    test.rawCaptureStopRequested = true;
+                }
+                if (test.rawCaptureStopRequested) {
+                    ImGui::SameLine();
+                    ImGui::TextColored(theme::kMuted,
+                                       "Waiting for the current packet to finish.");
+                }
+            } else if (ImGui::Button("Stop this profile")) {
                 QualityProfileTestResult& result =
                     test.results[static_cast<size_t>(test.activeProfile)];
                 result.state = QualityProfileTestResult::State::Complete;
@@ -199,8 +308,8 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
             ImGui::TableSetupColumn("Decoded sizes", ImGuiTableColumnFlags_WidthStretch, 0.28f);
             ImGui::TableSetupColumn("Codec", ImGuiTableColumnFlags_WidthStretch, 0.12f);
             ImGui::TableSetupColumn("Transport", ImGuiTableColumnFlags_WidthStretch, 0.18f);
-            ImGui::TableSetupColumn("Result", ImGuiTableColumnFlags_WidthStretch, 0.18f);
-            ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthStretch, 0.12f);
+            ImGui::TableSetupColumn("Result", ImGuiTableColumnFlags_WidthStretch, 0.16f);
+            ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthStretch, 0.16f);
             ImGui::TableHeadersRow();
 
             for (size_t i = 0; i < test.results.size(); ++i) {
@@ -221,23 +330,66 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                 ImGui::TextUnformatted(result.protocol.empty() ? "-" : result.protocol.c_str());
 
                 ImGui::TableSetColumnIndex(4);
+                const bool analysisPending =
+                    test.rawCaptureAnalysisProfile == static_cast<int>(i) &&
+                    test.rawCaptureAnalysisTask.busy();
                 const char* resultLabel = "Not tested";
-                if (result.state == QualityProfileTestResult::State::Testing) {
+                if (analysisPending) {
+                    resultLabel = "Analyzing";
+                } else if (result.state == QualityProfileTestResult::State::Testing) {
                     resultLabel = "Testing";
                 } else if (result.state == QualityProfileTestResult::State::Complete) {
-                    resultLabel = result.message.empty() ? "Complete" : result.message.c_str();
+                    if (result.rawCapture) {
+                        switch (result.rawCaptureState) {
+                        case StreamWorker::RawCaptureState::Complete:
+                            resultLabel =
+                                result.rawCaptureBytes > 0 ? "Captured" : "No data";
+                            break;
+                        case StreamWorker::RawCaptureState::Interrupted:
+                            resultLabel = "Incomplete";
+                            break;
+                        case StreamWorker::RawCaptureState::Failed:
+                            resultLabel = "Capture failed";
+                            break;
+                        case StreamWorker::RawCaptureState::Waiting:
+                        case StreamWorker::RawCaptureState::Capturing:
+                            resultLabel = "Capturing";
+                            break;
+                        case StreamWorker::RawCaptureState::Idle:
+                            resultLabel = "Capture failed";
+                            break;
+                        }
+                    } else {
+                        resultLabel = result.message.empty() ? "Complete"
+                                                             : result.message.c_str();
+                    }
                 }
                 ImGui::TextUnformatted(resultLabel);
-                if (!result.message.empty() && result.message != "Measured" &&
+                if (result.rawCaptureBytes > 0 && !result.rawCaptureFile.empty()) {
+                    std::string tooltip =
+                        std::format("File: {}\n{}", result.rawCaptureFile, result.message);
+                    if (analysisPending) {
+                        tooltip += "\nAnalyzing locally with FFmpeg.";
+                    } else if (result.rawCaptureAnalysis.complete ||
+                               !result.rawCaptureAnalysis.error.empty()) {
+                        tooltip += "\n" + rawVideoAnalysisReport(result.rawCaptureAnalysis);
+                    }
+                    ImGui::SetItemTooltip("%s", tooltip.c_str());
+                } else if (!result.message.empty() && result.message != "Measured" &&
                     result.message != "Stopped") {
                     ImGui::SetItemTooltip("%s", result.message.c_str());
                 }
 
                 ImGui::TableSetColumnIndex(5);
                 ImGui::PushID(static_cast<int>(i));
-                ImGui::BeginDisabled(test.activeProfile >= 0);
+                ImGui::BeginDisabled(test.activeProfile >= 0 ||
+                                     test.rawCaptureAnalysisTask.busy());
                 if (ImGui::SmallButton("Test")) {
                     beginQualityProfileTest(app, stream, i);
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Capture")) {
+                    beginQualityProfileTest(app, stream, i, true);
                 }
                 ImGui::SameLine();
                 ImGui::BeginDisabled(result.state != QualityProfileTestResult::State::Complete ||
@@ -262,20 +414,34 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
             test.results.begin(), test.results.end(), [](const QualityProfileTestResult& result) {
                 return result.state == QualityProfileTestResult::State::Complete;
             });
-        ImGui::BeginDisabled(!hasResult);
+        ImGui::BeginDisabled(!hasResult || test.rawCaptureAnalysisTask.busy());
         if (ImGui::Button("Copy results")) {
-            std::string report = "Profile\tDecoded sizes\tCodec\tTransport\tResult\n";
+            std::string report =
+                "Raw .h265 files may contain private camera video. Do not share the video file; "
+                "share only this text output. Analysis runs locally in the app.\n";
+            report +=
+                "Profile\tDecoded sizes\tCodec\tTransport\tResult\tCapture file\tBytes\tAccess "
+                "units\tKeyframes\tDuration ms\n";
             for (size_t i = 0; i < test.results.size(); ++i) {
                 const QualityProfileTestResult& result = test.results[i];
                 if (result.state != QualityProfileTestResult::State::Complete) {
                     continue;
                 }
                 const std::string resolutions = resolutionSummary(result);
-                report += std::format("{}\t{}\t{}\t{}\t{}\n", kNumberedQualities[i],
-                                      resolutions.empty() ? "-" : resolutions,
-                                      result.codec.empty() ? "-" : result.codec,
-                                      result.protocol.empty() ? "-" : result.protocol,
-                                      result.message.empty() ? "Complete" : result.message);
+                const std::string captureFile =
+                    result.rawCaptureBytes > 0 ? result.rawCaptureFile : "-";
+                report += std::format(
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", kNumberedQualities[i],
+                    resolutions.empty() ? "-" : resolutions,
+                    result.codec.empty() ? "-" : result.codec,
+                    result.protocol.empty() ? "-" : result.protocol,
+                    result.message.empty() ? "Complete" : result.message, captureFile,
+                    result.rawCaptureBytes, result.rawCaptureAccessUnits,
+                    result.rawCaptureKeyframes, result.rawCaptureElapsedMs);
+                if (result.rawCaptureBytes > 0 && !result.rawCaptureFile.empty()) {
+                    report += rawVideoAnalysisReport(result.rawCaptureAnalysis);
+                    report += '\n';
+                }
             }
             ImGui::SetClipboardText(report.c_str());
             test.copied = true;
@@ -285,6 +451,15 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
             ImGui::SameLine();
             ImGui::TextColored(theme::kLive, "Copied");
         }
+        const bool hasCapture = std::any_of(
+            test.results.begin(), test.results.end(),
+            [](const QualityProfileTestResult& result) { return result.rawCaptureBytes > 0; });
+        if (hasCapture) {
+            ImGui::SameLine();
+            if (ImGui::Button("Open recordings folder")) {
+                app.openRecordingsFolder();
+            }
+        }
 
         ImGui::SameLine();
         if (ImGui::Button("Close and restore")) {
@@ -293,11 +468,23 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
         if (!test.error.empty()) {
             ImGui::TextColored(theme::kFailed, "%s", test.error.c_str());
         }
+        if ((closeRequested || !popupOpen) && test.rawCapture &&
+            test.activeProfile >= 0) {
+            app.stopRawVideoCapture(stream);
+            test.rawCaptureStopRequested = true;
+            closeRequested = false;
+            popupOpen = true;
+            reopenForCaptureStop = true;
+        }
         if (closeRequested) {
             ImGui::CloseCurrentPopup();
         }
 
         ImGui::EndPopup();
+    }
+
+    if (reopenForCaptureStop) {
+        ImGui::OpenPopup("Test quality profiles");
     }
 
     if (closeRequested || !popupOpen || !popupVisible) {
