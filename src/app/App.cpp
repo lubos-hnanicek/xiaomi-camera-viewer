@@ -1261,6 +1261,9 @@ void App::drawMenuBar() {
                 for (size_t i = 0; i < config_.cameras.size(); ++i) {
                     const CameraConfig& camera = config_.cameras[i];
                     const bool supported = sdPlaybackSupported(camera);
+                    // Two cameras can share a name, and a label alone would
+                    // give their items one ID.
+                    ImGui::PushID(static_cast<int>(i));
                     if (ImGui::MenuItem(camera.label().c_str(), nullptr, false, supported)) {
                         openSdPlayback(i);
                     }
@@ -1270,6 +1273,7 @@ void App::drawMenuBar() {
                             "CW400, C400, C301, C701, CW500 and global CW300 answer the requests "
                             "this build sends.");
                     }
+                    ImGui::PopID();
                 }
                 ImGui::EndMenu();
             }
