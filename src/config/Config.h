@@ -82,6 +82,11 @@ struct CameraConfig {
 // sdPlaybackQuirks.
 [[nodiscard]] bool isPtz2kPro(const std::string& model);
 
+// Xiaomi Outdoor Camera AW200 (isa.camera.hlc9a). Single-lens, storage channel
+// 0, UDP only. Mi Home's standard camera plugin plays it with the same request
+// as the 2K Pro PTZ, so it takes the same quirks until measured otherwise.
+[[nodiscard]] bool isAw200(const std::string& model);
+
 // Models with a verified SD-card catalogue and playback path.
 [[nodiscard]] bool supportsSdPlayback(const std::string& model);
 

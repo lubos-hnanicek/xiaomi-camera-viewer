@@ -169,17 +169,26 @@ bool isPtz2kPro(const std::string& model) {
     return model == "chuangmi.camera.021a04";
 }
 
+bool isAw200(const std::string& model) {
+    return model == "isa.camera.hlc9a";
+}
+
 bool supportsSdPlayback(const std::string& model) {
     return model.find("hlc8a") != std::string::npos ||
            model.find("500dh") != std::string::npos ||
            model.find("cw501d") != std::string::npos ||
            model == "mxiang.camera.moc006" ||
-           isC400(model) || isC301(model) || isC701(model) || isPtz2kPro(model);
+           isC400(model) || isC301(model) || isC701(model) || isPtz2kPro(model) ||
+           isAw200(model);
 }
 
 SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
     SdPlaybackQuirks quirks;
-    if (isPtz2kPro(model)) {
+    if (isPtz2kPro(model) || isAw200(model)) {
+        // The AW200 is not measured on hardware: its diagnostics show the same
+        // UDP-only session and RDT reassembly faults, and Mi Home's plugin
+        // handles both models in one branch with the same playback request.
+        //
         // Measured on firmware served to a Taiwan-region account in 2026-12:
         // the punch is answered with the UDP ready message only, a request
         // with autoswitchtolive 1 draws no answer at all, offset seeks to the

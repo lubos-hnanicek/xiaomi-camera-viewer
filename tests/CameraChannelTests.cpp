@@ -79,6 +79,21 @@ int main() {
         assert(pro.eventKinds);
         assert(pro.fastSpeeds);
 
+        // The AW200 takes the 2K Pro's request; it is fixed, not motorised.
+        assert(xv::isAw200("isa.camera.hlc9a"));
+        assert(!xv::isAw200("isa.camera.hlc9"));
+        assert(supportsSdPlayback("isa.camera.hlc9a"));
+        assert(!hasMotor("isa.camera.hlc9a"));
+        assert(!isDualLens("isa.camera.hlc9a"));
+        assert(sdRecordingChannel("isa.camera.hlc9a", "") == 0);
+        const xv::SdPlaybackQuirks aw200 = xv::sdPlaybackQuirks("isa.camera.hlc9a");
+        assert(aw200.transport.empty());
+        assert(!aw200.autoSwitchToLive);
+        assert(aw200.seeksInClip);
+        assert(aw200.resumeLiveOnStop);
+        assert(aw200.eventKinds);
+        assert(aw200.fastSpeeds);
+
         const xv::SdPlaybackQuirks cw400 = xv::sdPlaybackQuirks("isa.camera.hlc8a");
         assert(cw400.transport == "tcp");
         assert(cw400.autoSwitchToLive);
