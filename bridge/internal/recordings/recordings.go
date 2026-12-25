@@ -301,9 +301,41 @@ func InspectIndex(payload []byte) IndexInspect {
 // A lens here is a storage channel, not a live channel. On a CW500 they are 0
 // and 10; see sdRecordingChannel on the C++ side.
 func PlaybackRequest(id int, start, end int64, lenses []int) string {
+	return PlaybackRequestWith(id, start, end, lenses, PlaybackOptions{})
+}
+
+// PlaybackOptions are the parts of a playback request that differ by firmware.
+// The zero value is the request the CW400 and CW500 were verified with.
+type PlaybackOptions struct {
+	// Offset is how many seconds into the clip to begin. The clip is still
+	// named by its exact catalogue start; the camera then seeks to the nearest
+	// keyframe at or before start+offset, and its timestamps stay counted from
+	// the clip's own start. Mi Home's timeline does exactly this.
+	Offset int64
+
+	// NoAutoSwitch sends autoswitchtolive 0, as Mi Home's plugin does for every
+	// model but one. The 2K Pro PTZ (chuangmi.camera.021a04) ignores a request
+	// carrying 1 without answering, which reads as a camera that cannot play.
+	NoAutoSwitch bool
+
+	// Speed is the playback rate, 1 when zero. The 2K Pro takes 4 and 16, as
+	// Mi Home offers them: it drops the sound above 1 and thins the picture
+	// towards keyframes, so the stream stays about the same size.
+	Speed int
+}
+
+// PlaybackRequestWith is PlaybackRequest with the per-firmware options.
+func PlaybackRequestWith(id int, start, end int64, lenses []int, opt PlaybackOptions) string {
+	autoSwitch := 1
+	if opt.NoAutoSwitch {
+		autoSwitch = 0
+	}
+	offset := max(opt.Offset, 0)
+	speed := max(opt.Speed, 1)
+
 	fields := []string{
 		fmt.Sprintf(`"sessionid":%d`, id),
-		`"autoswitchtolive":1`,
+		fmt.Sprintf(`"autoswitchtolive":%d`, autoSwitch),
 		`"avchannelmerge":1`,
 	}
 
@@ -311,8 +343,8 @@ func PlaybackRequest(id int, start, end int64, lenses []int) string {
 		fields = append(fields,
 			fmt.Sprintf(`"starttime":%d`, start),
 			fmt.Sprintf(`"endtime":%d`, end),
-			`"offset":0`,
-			`"speed":1`,
+			fmt.Sprintf(`"offset":%d`, offset),
+			fmt.Sprintf(`"speed":%d`, speed),
 		)
 		return "{" + strings.Join(fields, ",") + "}"
 	}
@@ -336,8 +368,8 @@ func PlaybackRequest(id int, start, end int64, lenses []int) string {
 	fields = append(fields,
 		fmt.Sprintf(`"starttime":%s`, repeat(fmt.Sprint(start))),
 		fmt.Sprintf(`"endtime":%s`, repeat(fmt.Sprint(end))),
-		fmt.Sprintf(`"offset":%s`, repeat("0")),
-		fmt.Sprintf(`"speed":%s`, repeat("1")),
+		fmt.Sprintf(`"offset":%s`, repeat(fmt.Sprint(offset))),
+		fmt.Sprintf(`"speed":%s`, repeat(fmt.Sprint(speed))),
 		fmt.Sprintf(`"channel":[%s]`, strings.Join(channels, ",")),
 	)
 
@@ -380,4 +412,116 @@ func ParseStatus(body []byte) (Status, error) {
 		return Status{}, fmt.Errorf("recordings: unreadable playback reply %q: %w", body, err)
 	}
 	return status, nil
+}
+
+// EventRequest builds the payload that asks for one day's event index (RDT
+// command 11): which kind of detection each event clip holds, the detail the
+// recording index reduces to a single bit. The day is the camera's local date
+// as eight digits, YYYYMMDD. The mac is the placeholder Mi Home's camera plugin
+// sends; the firmware finds the date by searching for "time".
+func EventRequest(day string) []byte {
+	return []byte(fmt.Sprintf(`{"mac":"F1F2F3F4F5F6","time":"%s"}`, day))
+}
+
+// Event kinds, as the firmware numbers them in the event index. Mi Home's
+// camera plugin names the same values; anything else is kept as its number.
+const (
+	EventObjectMotion  = 0  // picture changed
+	EventPeopleMotion  = 1  // a person moved
+	EventCat           = 2
+	EventDog           = 3
+	EventFace          = 4
+	EventKnownFace     = 5
+	EventBabyCry       = 7
+	EventCalling       = 8
+	EventAbnormalSound = 9
+	EventLoudSound     = 13
+	eventIgnore        = 23 // the plugin shows these as plain events
+	EventDefault       = -1
+)
+
+// eventPriority decides which kind wins when one clip holds several, highest
+// first, as Mi Home's timeline orders them.
+func eventPriority(kind int32) int {
+	switch kind {
+	case EventObjectMotion:
+		return 1
+	case EventAbnormalSound, EventLoudSound:
+		return 2
+	case EventPeopleMotion:
+		return 3
+	case EventCat, EventDog:
+		return 7
+	case EventFace:
+		return 8
+	case EventKnownFace:
+		return 9
+	case EventBabyCry:
+		return 14
+	case EventCalling:
+		return 50
+	case EventDefault:
+		return 0
+	}
+	return 5
+}
+
+// Event is one detection: when it began and what kind it was.
+type Event struct {
+	Start int64 `json:"start"`
+	Kind  int32 `json:"kind"`
+}
+
+// An event page, as the 2K Pro (chuangmi.camera.021a04) sends it: two zero
+// words, the page count, this page's number (from 1), then a 128-byte block
+// that opens with the magic "IMIEVENT" and a version word. Records follow,
+// 32 bytes apart. Each holds what looks like a detection box (four 16-bit
+// values), the start as a little-endian 64-bit Unix second, and the kind as a
+// 32-bit word; the rest has been zero. A page can end part-way into a record,
+// so only as much as a record's start and kind is required of the last one.
+const (
+	eventMagic        = "IMIEVENT"
+	eventFirstStart   = 128 // from the magic to the first record's start
+	eventRecordSize   = 32
+	eventRecordNeeded = 12 // the start and the kind
+)
+
+// ParseEvents reads one page of an event index reply. A day can arrive over
+// several pages; index reaching total marks the last.
+func ParseEvents(payload []byte) (events []Event, index, total uint32, err error) {
+	magic := bytes.Index(payload, []byte(eventMagic))
+	if magic < 8 {
+		return nil, 0, 0, fmt.Errorf("recordings: %d bytes hold no event page", len(payload))
+	}
+	total = binary.LittleEndian.Uint32(payload[magic-8:])
+	index = binary.LittleEndian.Uint32(payload[magic-4:])
+
+	for off := magic + eventFirstStart; off+eventRecordNeeded <= len(payload); off += eventRecordSize {
+		start := int64(binary.LittleEndian.Uint64(payload[off:]))
+		kind := int32(binary.LittleEndian.Uint32(payload[off+8:]))
+		if start < minStart || start > maxStart {
+			continue
+		}
+		if kind == eventIgnore {
+			kind = EventDefault
+		}
+		events = append(events, Event{Start: start, Kind: kind})
+	}
+	return events, index, total, nil
+}
+
+// MergeEvents keeps one kind per start, the one Mi Home would show, oldest first.
+func MergeEvents(events []Event) []Event {
+	best := map[int64]int32{}
+	for _, e := range events {
+		if old, ok := best[e.Start]; !ok || eventPriority(e.Kind) > eventPriority(old) {
+			best[e.Start] = e.Kind
+		}
+	}
+	out := make([]Event, 0, len(best))
+	for start, kind := range best {
+		out = append(out, Event{Start: start, Kind: kind})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	return out
 }

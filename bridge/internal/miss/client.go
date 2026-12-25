@@ -294,6 +294,12 @@ func (c *Client) StartAudio() error {
 	return c.writeCommand(command(cmdAudioStart, ""))
 }
 
+// StopAudio stops the microphone stream. Mi Home sends it beside the video
+// stop when it pauses a recording.
+func (c *Client) StopAudio() error {
+	return c.writeCommand(command(cmdAudioStop, ""))
+}
+
 // Motor operations, as accepted by the CW400 and CW500. Each one moves the lens
 // a single fixed step and then stops by itself, so there is no stop operation
 // and none is needed; 0 and everything above 4 do nothing at all.

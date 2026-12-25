@@ -303,6 +303,41 @@ func TestPlaybackRequestKeepsScalarsWithoutLenses(t *testing.T) {
 	}
 }
 
+func TestPlaybackRequestDefaultsToAutoSwitch(t *testing.T) {
+	// The CW400 and CW500 were verified with autoswitchtolive 1; the zero
+	// options must keep sending exactly that.
+	body := PlaybackRequest(2, 100, 160, nil)
+	if !contains(body, `"autoswitchtolive":1`) {
+		t.Errorf("body %s lost the default autoswitchtolive", body)
+	}
+}
+
+func TestPlaybackRequestWithOffsetAndNoAutoSwitch(t *testing.T) {
+	// The 2K Pro PTZ (chuangmi.camera.021a04) answers only autoswitchtolive 0,
+	// and seeks inside the clip by offset, as Mi Home's timeline asks it to.
+	body := PlaybackRequestWith(7, 1798084777, 0, nil, PlaybackOptions{Offset: 53, NoAutoSwitch: true})
+	for _, want := range []string{`"autoswitchtolive":0`, `"starttime":1798084777`, `"endtime":0`, `"offset":53`} {
+		if !contains(body, want) {
+			t.Errorf("body %s is missing %s", body, want)
+		}
+	}
+
+	dual := PlaybackRequestWith(7, 100, 160, []int{0, 10}, PlaybackOptions{Offset: 5})
+	if !contains(dual, `"offset":[5,5]`) {
+		t.Errorf("body %s does not array the offset", dual)
+	}
+
+	negative := PlaybackRequestWith(7, 100, 160, nil, PlaybackOptions{Offset: -3})
+	if !contains(negative, `"offset":0`) || !contains(negative, `"speed":1`) {
+		t.Errorf("body %s passed a negative offset through or lost the default speed", negative)
+	}
+
+	fast := PlaybackRequestWith(7, 100, 160, nil, PlaybackOptions{Speed: 16})
+	if !contains(fast, `"speed":16`) {
+		t.Errorf("body %s does not carry the speed", fast)
+	}
+}
+
 func TestStopRequestAsksForTheZeroInstant(t *testing.T) {
 	// Zero is the camera's documented way of saying "go back to live" rather
 	// than a clip it will fail to find.
@@ -357,4 +392,60 @@ func indexOf(haystack, needle string) int {
 		}
 	}
 	return -1
+}
+
+func eventPage(index, total uint32, records [][2]int64) []byte {
+	// Laid out as the 2K Pro sends a page: two zero words, the page count,
+	// the page number, a 128-byte block opening with the magic, then 32-byte
+	// records whose start and kind follow an 8-byte box.
+	page := make([]byte, 16+128+len(records)*32)
+	binary.LittleEndian.PutUint32(page[8:], total)
+	binary.LittleEndian.PutUint32(page[12:], index)
+	copy(page[16:], "IMIEVENT")
+	binary.LittleEndian.PutUint32(page[24:], 1)
+	for i, r := range records {
+		off := 144 + i*32
+		binary.LittleEndian.PutUint64(page[off:], uint64(r[0]))
+		binary.LittleEndian.PutUint32(page[off+8:], uint32(int32(r[1])))
+		if off+24 < len(page) {
+			copy(page[off+24:], []byte{0xda, 0, 0x2f, 0, 0x16, 0, 0x37, 0})
+		}
+	}
+	return page
+}
+
+func TestParseEventsReadsAPage(t *testing.T) {
+	page := eventPage(2, 10, [][2]int64{{1798041670, 0}, {1798041851, 1}, {1798041852, 23}})
+	// A page may stop part-way into its last record.
+	page = append(page, 0x79, 0, 0x4b, 0)
+
+	events, index, total, err := ParseEvents(page)
+	if err != nil {
+		t.Fatalf("ParseEvents: %v", err)
+	}
+	if index != 2 || total != 10 {
+		t.Fatalf("page %d of %d, want 2 of 10", index, total)
+	}
+	want := []Event{{1798041670, EventObjectMotion}, {1798041851, EventPeopleMotion}, {1798041852, EventDefault}}
+	if len(events) != len(want) {
+		t.Fatalf("got %v, want %v", events, want)
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Fatalf("got %v, want %v", events, want)
+		}
+	}
+}
+
+func TestParseEventsRejectsAPageWithoutMagic(t *testing.T) {
+	if _, _, _, err := ParseEvents(make([]byte, 200)); err == nil {
+		t.Fatal("a page without IMIEVENT was accepted")
+	}
+}
+
+func TestMergeEventsKeepsTheMostTellingKind(t *testing.T) {
+	merged := MergeEvents([]Event{{20, EventObjectMotion}, {10, EventPeopleMotion}, {10, EventObjectMotion}})
+	if len(merged) != 2 || merged[0] != (Event{10, EventPeopleMotion}) || merged[1] != (Event{20, EventObjectMotion}) {
+		t.Fatalf("merged %v", merged)
+	}
 }

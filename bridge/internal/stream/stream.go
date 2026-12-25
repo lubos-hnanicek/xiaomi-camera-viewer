@@ -101,6 +101,13 @@ type Session struct {
 	channel string
 	quality string
 
+	// While a recording is paused the camera sends no media at all, which the
+	// reader would otherwise take for a camera that has gone. pauseMu orders
+	// the reader's deadline against Pause, so neither can leave the other's
+	// deadline in place.
+	pauseMu sync.Mutex
+	paused  bool
+
 	frames chan *Frame
 	done   chan struct{}
 
@@ -330,7 +337,8 @@ func (s *Session) reader() {
 	for {
 		// A camera that has gone quiet for ten seconds is gone; without this the
 		// read would block forever and the tile would sit on a frozen image.
-		_ = s.client.SetDeadline(time.Now().Add(10 * time.Second))
+		// A paused recording is quiet on purpose and is waited out instead.
+		s.armDeadline()
 
 		pkt, err := s.client.ReadPacket()
 		if err != nil {
@@ -570,6 +578,58 @@ func (s *Session) fetchIndex(channel uint32) ([]byte, error) {
 	}
 }
 
+// eventQuiet is how long after the last event page the day is taken as told,
+// for firmware whose page numbers do not reach the total.
+const eventQuiet = 3 * time.Second
+
+// Events reads one day's event index (RDT command 11): the kind of detection
+// behind each event clip. day is the camera's local date, YYYYMMDD. raw keeps
+// the pages as they arrived, for probing firmware whose layout differs.
+func (s *Session) Events(day string) ([]recordings.Event, [][]byte, error) {
+	drain(s.rdtFeed)
+
+	if err := s.mediaClient().SendRDT(recordings.EventCommand, recordings.EventRequest(day)); err != nil {
+		return nil, nil, fmt.Errorf("stream: ask for the event index: %w", err)
+	}
+
+	var (
+		events []recordings.Event
+		pages  [][]byte
+	)
+	deadline := time.After(indexTimeout)
+	var quiet <-chan time.Time
+	for {
+		select {
+		case msg := <-s.rdtFeed:
+			if msg.Cmd != recordings.EventCommand {
+				continue
+			}
+			pages = append(pages, msg.Payload)
+			page, index, total, err := recordings.ParseEvents(msg.Payload)
+			if err != nil {
+				return nil, pages, err
+			}
+			events = append(events, page...)
+			if index >= total {
+				return recordings.MergeEvents(events), pages, nil
+			}
+			quiet = time.After(eventQuiet)
+
+		case <-quiet:
+			return recordings.MergeEvents(events), pages, nil
+
+		case <-deadline:
+			if len(pages) > 0 {
+				return recordings.MergeEvents(events), pages, nil
+			}
+			return nil, nil, fmt.Errorf("stream: no event index after %s", indexTimeout)
+
+		case <-s.done:
+			return nil, pages, ErrClosed
+		}
+	}
+}
+
 // fileAckWait is how long an acknowledgement without a body is allowed to
 // stand. Command 1 naming a channel the camera does not record to is answered
 // with one 24-byte transport frame (a 12-byte plaintext ack) and no file,
@@ -771,8 +831,9 @@ const playbackTimeout = 5 * time.Second
 // filefound that then sent no frames, an unanswered request and a dropped
 // session. FetchRecording over RDT is the reliable way to that picture, and is
 // what SdPlayer uses for it.
-func (s *Session) Play(start, end int64, lenses []int) (recordings.Status, error) {
-	return s.playback(recordings.PlaybackRequest(s.nextPlaybackID(), start, end, lenses))
+func (s *Session) Play(start, end int64, lenses []int, opt recordings.PlaybackOptions) (recordings.Status, error) {
+	s.setPaused(false)
+	return s.playback(recordings.PlaybackRequestWith(s.nextPlaybackID(), start, end, lenses, opt))
 }
 
 // StopPlayback returns the camera to the live picture.
@@ -785,7 +846,29 @@ func (s *Session) Play(start, end int64, lenses []int) (recordings.Status, error
 // CW400 resumes on its own, but a CW500 leaves playback and sends nothing at
 // all -- a tile that goes black and stays black, with a session that is still
 // open and still healthy, so nothing anywhere reports a fault.
-func (s *Session) StopPlayback() error {
+//
+// resumeLive is for firmware that leaves playback the way Mi Home does it:
+// stop the media and start it again, with no zero-timestamp request at all.
+// The 2K Pro PTZ (chuangmi.camera.021a04) goes silent after the zero-timestamp
+// request, and also after a bare media start, until the session times out;
+// stop followed by start brings the live picture straight back. The CW400 must
+// not be asked, see below.
+func (s *Session) StopPlayback(resumeLive bool) error {
+	s.setPaused(false)
+	if resumeLive && s.shared == nil {
+		if err := s.client.StopMedia(); err != nil {
+			return fmt.Errorf("stream: stop the recording: %w", err)
+		}
+		// Asked back to back, the start lands while the stop is still being
+		// carried out: one live frame arrives and then nothing until the session
+		// times out. A pause of this length brought the picture back every time.
+		time.Sleep(resumeLiveGap)
+		if err := s.client.StartMedia(s.channel, s.quality, s.wantAudio); err != nil {
+			return fmt.Errorf("stream: ask for the live picture again: %w", err)
+		}
+		return nil
+	}
+
 	if err := s.mediaClient().SendRaw(miss.CmdPlaybackReq, recordings.StopRequest(s.nextPlaybackID())); err != nil {
 		return fmt.Errorf("stream: ask to stop playback: %w", err)
 	}
@@ -799,6 +882,49 @@ func (s *Session) StopPlayback() error {
 	}
 	return nil
 }
+
+// PausePlayback holds a recording where it is, the way Mi Home's player does:
+// the media is stopped and nothing else is asked, so the session stays in
+// playback with the last picture on screen. Playing again is a new request
+// from the moment that was showing -- the camera has no resume of its own --
+// which needs a camera that can start inside a clip.
+func (s *Session) PausePlayback() error {
+	if s.shared != nil {
+		return fmt.Errorf("stream: pausing is not supported on a shared session")
+	}
+	s.setPaused(true)
+	if err := s.client.StopMedia(); err != nil {
+		return fmt.Errorf("stream: pause the recording: %w", err)
+	}
+	if s.wantAudio {
+		_ = s.client.StopAudio()
+	}
+	return nil
+}
+
+func (s *Session) setPaused(paused bool) {
+	s.pauseMu.Lock()
+	defer s.pauseMu.Unlock()
+	s.paused = paused
+	s.applyDeadlineLocked()
+}
+
+func (s *Session) armDeadline() {
+	s.pauseMu.Lock()
+	defer s.pauseMu.Unlock()
+	s.applyDeadlineLocked()
+}
+
+func (s *Session) applyDeadlineLocked() {
+	if s.paused {
+		_ = s.client.SetDeadline(time.Time{})
+		return
+	}
+	_ = s.client.SetDeadline(time.Now().Add(10 * time.Second))
+}
+
+// resumeLiveGap separates the media stop and start of a resumeLive stop.
+const resumeLiveGap = 300 * time.Millisecond
 
 // nextPlaybackID labels a request so its answer can be told from the answer to
 // the one before it, which matters because a request that is refused and one
