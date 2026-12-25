@@ -90,6 +90,21 @@ int main() {
     assert(action(cameraActions("isa.camera.cw501d"), "sd-format")->siid == 4);
     assert(property(cameraProperties("isa.camera.500dh"), "box-switch") != nullptr);
 
+    {
+        // The 2K Pro PTZ has its own table: night vision counts 0 as on, the
+        // storage is in KB, and there is no pan-and-tilt service to list.
+        const auto& pro = cameraProperties("chuangmi.camera.021a04");
+        assert(!pro.empty());
+        const MiotProperty* night = property(pro, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(night->options.size() == 3 && night->options[0].value == 0 &&
+               std::string_view(night->options[0].label) == "On");
+        const MiotProperty* total = property(pro, "sd-total");
+        assert(total != nullptr && total->unit == MiotUnit::Kibibytes);
+        assert(property(pro, "hl-get-location") == nullptr);
+        assert(action(cameraActions("chuangmi.camera.021a04"), "sd-format") != nullptr);
+    }
+
     assert(cameraProperties("xiaomi.camera.unverified").empty());
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;

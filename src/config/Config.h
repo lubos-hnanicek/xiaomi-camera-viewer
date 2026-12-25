@@ -76,8 +76,40 @@ struct CameraConfig {
 // covers the C400.
 [[nodiscard]] bool isC701(const std::string& model);
 
+// Mi 360 Home Security Camera 2K Pro, the pan-tilt "2K Pro" (chuangmi.camera.021a04).
+// Single-lens, storage channel 0, and the same RDT catalogue as the others, but
+// its CS2 stack offers UDP only and its playback parser differs; see
+// sdPlaybackQuirks.
+[[nodiscard]] bool isPtz2kPro(const std::string& model);
+
 // Models with a verified SD-card catalogue and playback path.
 [[nodiscard]] bool supportsSdPlayback(const std::string& model);
+
+// How one model's firmware wants SD playback asked for. The defaults are what
+// the CW400 and CW500 were verified with; anything else is measured per model.
+struct SdPlaybackQuirks {
+    // CS2 transport for the playback session. TCP where the camera offers it,
+    // because the catalogue is a byte stream; empty lets the camera choose,
+    // for models that only offer UDP (the bridge reorders the RDT channel).
+    std::string transport = "tcp";
+    // autoswitchtolive in the playback request. The 2K Pro ignores 1 silently.
+    bool autoSwitchToLive = true;
+    // Whether playback can begin inside a clip (the request's offset), which
+    // makes a seek land on the second asked for rather than the clip's start.
+    bool seeksInClip = false;
+    // Whether leaving playback is a media stop and start, as Mi Home does it,
+    // rather than the zero-timestamp request the CW400 needs.
+    bool resumeLiveOnStop = false;
+    // Whether the camera answers the per-day event index (RDT command 11)
+    // with the kind of each detection: picture changed, person moved, and so
+    // on. The recording index only says that a clip holds an event.
+    bool eventKinds = false;
+    // Whether playback runs at 4x and 16x as well as 1x, the rates Mi Home
+    // offers for the model. Sent as the request's speed.
+    bool fastSpeeds = false;
+};
+
+[[nodiscard]] SdPlaybackQuirks sdPlaybackQuirks(const std::string& model);
 
 // Published C500 MIoT model aliases, which share motorised pan and tilt.
 [[nodiscard]] bool isC500(const std::string& model);
@@ -89,6 +121,11 @@ struct CameraConfig {
 // Models with a pan and tilt motor. Anything not listed is assumed fixed, so a
 // new motorised model shows no pad rather than a pad that does nothing.
 [[nodiscard]] bool hasMotor(const std::string& model);
+
+// How often a held direction is sent again, in milliseconds. That sets the
+// panning speed. The 2K Pro turns about 2 degrees a step, so it is repeated
+// every 200 ms, as Mi Home does; the CW400's 16-degree steps want 300.
+[[nodiscard]] int ptzRepeatMs(const std::string& model);
 
 // Where the window was when the app last closed, so it opens back in the same
 // place. The rectangle is the restore position, which a maximized window has as
