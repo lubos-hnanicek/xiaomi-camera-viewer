@@ -313,6 +313,7 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
                 kMaximumUiFontSize, kDefaultUiFontSize);
         config.uiFontSize = kDefaultUiFontSize;
     }
+    config.uiChinese = root.value("ui_chinese", false);
     config.autoUpdateCheck = root.value("auto_update_check", true);
     config.liveViewZoom = root.value("live_view_zoom", 2.0f);
     if (!std::isfinite(config.liveViewZoom) || config.liveViewZoom < 1.0f) {
@@ -364,6 +365,7 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     root["ui_scale"] = uiScale;
     root["ui_font"] = uiFontName;
     root["ui_font_size"] = uiFontSize;
+    root["ui_chinese"] = uiChinese;
     root["auto_update_check"] = autoUpdateCheck;
     root["live_view_zoom"] = liveViewZoom;
 
