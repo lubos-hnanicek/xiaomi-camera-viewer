@@ -386,3 +386,89 @@ func TestCloseConstantsAreDistinct(t *testing.T) {
 		t.Errorf("close constants = %#x/%#x, want 0xF0/0xF1", msgClose, msgCloseAck)
 	}
 }
+
+func TestSeqOrderReordersAndDropsRetransmissions(t *testing.T) {
+	// A UDP-only camera's RDT reply arrives out of order and with resends;
+	// the tap must see each message once, in the order it was sent.
+	o := newSeqOrder(8)
+	var got []uint16
+	deliver := func(seq uint16, data []byte) {
+		if int(data[0]) != int(seq) {
+			t.Fatalf("seq %d delivered payload %d", seq, data[0])
+		}
+		got = append(got, seq)
+	}
+
+	for _, seq := range []uint16{0, 2, 3, 1, 1, 0, 5, 4} {
+		if n := o.push(seq, []byte{byte(seq)}, deliver); n < 0 {
+			t.Fatalf("seq %d refused", seq)
+		}
+	}
+	want := []uint16{0, 1, 2, 3, 4, 5}
+	if len(got) != len(want) {
+		t.Fatalf("delivered %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("delivered %v, want %v", got, want)
+		}
+	}
+}
+
+func TestSeqOrderRefusesBeyondDepth(t *testing.T) {
+	// A datagram that cannot be held must be refused, so it is not acked and
+	// the camera sends it again, rather than silently lost.
+	o := newSeqOrder(2)
+	noop := func(uint16, []byte) {}
+	if o.push(1, []byte{1}, noop) != 0 || o.push(2, []byte{2}, noop) != 0 {
+		t.Fatal("early datagrams within depth should be held")
+	}
+	if o.push(3, []byte{3}, noop) != -1 {
+		t.Fatal("a datagram beyond depth should be refused")
+	}
+	if o.push(0, []byte{0}, noop) != 3 {
+		t.Fatal("filling the gap should deliver the held run")
+	}
+}
+
+func TestPushSeqFlushOutlastsAFullPopBuffer(t *testing.T) {
+	// A gap held 77 packets on a camera on weak Wi-Fi; filling it released
+	// them all at once into a 100-slot queue. More than the queue holds must
+	// still get through while a reader is taking them.
+	c := newDataChannel(1024, 4)
+	message := func(n byte) []byte {
+		return append(binary.BigEndian.AppendUint32(nil, 1), n)
+	}
+	for seq := uint16(1); seq <= 40; seq++ {
+		if n, err := c.PushSeq(seq, message(byte(seq))); n != 0 || err != nil {
+			t.Fatalf("early seq %d: %d, %v", seq, n, err)
+		}
+	}
+
+	got := make(chan []byte, 64)
+	go func() {
+		for i := 0; i < 41; i++ {
+			data, ok := c.Pop()
+			if !ok {
+				return
+			}
+			time.Sleep(time.Millisecond)
+			got <- data
+		}
+		close(got)
+	}()
+
+	if n, err := c.PushSeq(0, message(0)); err != nil || n != 41 {
+		t.Fatalf("filling the gap: %d, %v", n, err)
+	}
+	i := 0
+	for data := range got {
+		if len(data) != 1 || int(data[0]) != i {
+			t.Fatalf("message %d is %v", i, data)
+		}
+		i++
+	}
+	if i != 41 {
+		t.Fatalf("read %d messages, want 41", i)
+	}
+}
