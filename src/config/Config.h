@@ -146,11 +146,15 @@ struct WindowPlacement {
     [[nodiscard]] bool valid() const { return width > 0 && height > 0; }
 };
 
+// Saved as its number, so new layouts go on the end: a config written before
+// they existed must keep meaning what it meant.
 enum class GridLayout {
     One = 0,
     TwoByTwo,
     ThreeByThree,
     Auto,
+    OneByTwo,  // one row, two tiles side by side
+    TwoByOne,  // one column, two tiles stacked
 };
 
 enum class UiFont {

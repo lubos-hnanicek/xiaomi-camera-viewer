@@ -95,6 +95,14 @@ void gridDimensions(GridLayout layout, size_t count, int& columns, int& rows) {
     case GridLayout::ThreeByThree:
         columns = rows = 3;
         return;
+    case GridLayout::OneByTwo:
+        columns = 2;
+        rows = 1;
+        return;
+    case GridLayout::TwoByOne:
+        columns = 1;
+        rows = 2;
+        return;
     case GridLayout::Auto:
         break;
     }
@@ -430,11 +438,22 @@ void drawToolbar(App& app) {
         ImGui::TextColored(theme::kMuted, i18n::tr("Layout"));
         ImGui::SameLine();
 
-        const char* kLayoutNames[] = {i18n::tr("Single"), "2 x 2", "3 x 3", i18n::tr("Auto")};
-        int layout = static_cast<int>(app.config().layout);
-        ImGui::SetNextItemWidth(120.0f);
+        // Listed by size rather than by the number each is saved as.
+        constexpr GridLayout kLayouts[] = {GridLayout::One,      GridLayout::OneByTwo,
+                                           GridLayout::TwoByOne, GridLayout::TwoByTwo,
+                                           GridLayout::ThreeByThree, GridLayout::Auto};
+        const char* kLayoutNames[] = {i18n::tr("Single"), i18n::tr("1 x 2 (side by side)"),
+                                      i18n::tr("2 x 1 (stacked)"), "2 x 2", "3 x 3",
+                                      i18n::tr("Auto")};
+        int layout = 0;
+        for (int i = 0; i < IM_ARRAYSIZE(kLayouts); ++i) {
+            if (kLayouts[i] == app.config().layout) {
+                layout = i;
+            }
+        }
+        ImGui::SetNextItemWidth(150.0f);
         if (ImGui::Combo("##layout", &layout, kLayoutNames, IM_ARRAYSIZE(kLayoutNames))) {
-            app.config().layout = static_cast<GridLayout>(layout);
+            app.config().layout = kLayouts[layout];
             app.config().save();
         }
 

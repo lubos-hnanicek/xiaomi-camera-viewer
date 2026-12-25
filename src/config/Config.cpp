@@ -94,6 +94,8 @@ GridLayout layoutFromInt(int value) {
     case 0: return GridLayout::One;
     case 1: return GridLayout::TwoByTwo;
     case 2: return GridLayout::ThreeByThree;
+    case 4: return GridLayout::OneByTwo;
+    case 5: return GridLayout::TwoByOne;
     default: return GridLayout::Auto;
     }
 }

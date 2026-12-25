@@ -411,6 +411,59 @@ void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float widt
 
     ImGui::PushID(&stream);
 
+    // The pad gives way to the picture when nobody is using it: after a few
+    // idle seconds it shrinks to one small button in the same corner, and any
+    // movement over the picture brings it back. A held arrow keeps it open,
+    // since the camera is turning on its behalf.
+    struct PadIdle {
+        const void* stream = nullptr;
+        double lastActive = 0.0;
+    };
+    static PadIdle idle;
+    constexpr double kIdleSeconds = 4.0;
+
+    const double now = ImGui::GetTime();
+    if (idle.stream != &stream) {
+        idle.stream = &stream;
+        idle.lastActive = now;
+    }
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool overPicture =
+            ImGui::IsMouseHoveringRect(ImVec2(x, y), ImVec2(x + width, y + height), false);
+        const bool pointerActive =
+            overPicture && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f ||
+                            ImGui::IsAnyMouseDown() || io.MouseWheel != 0.0f);
+        const bool arrowKeys =
+            ImGui::IsKeyDown(ImGuiKey_LeftArrow) || ImGui::IsKeyDown(ImGuiKey_RightArrow) ||
+            ImGui::IsKeyDown(ImGuiKey_UpArrow) || ImGui::IsKeyDown(ImGuiKey_DownArrow);
+        const bool turning = held().stream == &stream && !held().direction.empty();
+        if (pointerActive || arrowKeys || turning) {
+            idle.lastActive = now;
+        }
+    }
+
+    if (now - idle.lastActive > kIdleSeconds) {
+        // Inside the PushID above, so leaving early has to pop it too.
+        const char* label = controls.recording ? i18n::tr("Recording now") : i18n::tr("Show controls");
+        const ImVec2 size(ImGui::CalcTextSize(label).x + 24.0f, ImGui::GetFrameHeight());
+        ImGui::SetCursorScreenPos(ImVec2(x + 14.0f, y + height - size.y - 14.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.05f, 0.05f, 0.07f, 0.55f));
+        if (controls.recording) {
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::kFailed);
+        }
+        if (ImGui::Button(label, size)) {
+            idle.lastActive = now;
+        }
+        if (controls.recording) {
+            ImGui::PopStyleColor();
+        }
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", i18n::tr("Move the mouse over the picture to show the controls."));
+        ImGui::PopID();
+        return;
+    }
+
     const ImVec2 origin(x + 14.0f, y + height - pad.size.y - 14.0f);
     ImGui::SetCursorScreenPos(origin);
 
