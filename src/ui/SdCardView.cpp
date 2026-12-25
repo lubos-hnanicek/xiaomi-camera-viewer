@@ -628,6 +628,9 @@ struct SdSeekState {
     int64_t preview = 0;
 };
 
+// Padding inside the seek bar's frame, shared with the room reserved for it.
+constexpr ImVec2 kSeekPadding{12.0f, 8.0f};
+
 SdSeekState& sdSeekState() {
     static SdSeekState state;
     return state;
@@ -858,7 +861,7 @@ void drawSeekBar(App& app) {
         seeking = {};
     }
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 8));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, kSeekPadding);
     if (ImGui::BeginChild("##sd-seek", ImVec2(0, 0),
                           ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders)) {
         // Hold the picture and carry on from it, where the camera can start a
@@ -1083,8 +1086,13 @@ void drawSdCardView(App& app) {
     drawToolbar(app);
     ImGui::Spacing();
 
-    // The seek bar's two rows: Go to, then the day's slider.
-    const float seekReserve = 48.0f + ImGui::GetFrameHeightWithSpacing();
+    // Room for the seek bar below: its two rows (Go to, then the day's slider),
+    // the padding and border around them, and the gap above. Measured from the
+    // style rather than fixed, so a larger font or UI scale does not push the
+    // slider off the bottom of the window.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float seekReserve = 2.0f * ImGui::GetFrameHeight() + 2.0f * style.ItemSpacing.y +
+                              2.0f * kSeekPadding.y + 2.0f * style.ChildBorderSize;
     const float height = std::max(80.0f, ImGui::GetContentRegionAvail().y - seekReserve);
 
     const int64_t chosen = drawBrowser(app, height);
