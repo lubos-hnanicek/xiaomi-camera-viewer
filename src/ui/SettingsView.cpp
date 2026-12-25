@@ -232,12 +232,15 @@ void drawSettingsView(App& app) {
     if (ImGui::BeginCombo("##camera", stream.config.label().c_str())) {
         for (size_t i = 0; i < streams.size(); ++i) {
             const bool isSelected = static_cast<int>(i) == selected;
+            // Same-named cameras would otherwise share one ID.
+            ImGui::PushID(static_cast<int>(i));
             if (ImGui::Selectable(streams[i]->config.label().c_str(), isSelected)) {
                 app.setSelected(static_cast<int>(i));
             }
             if (isSelected) {
                 ImGui::SetItemDefaultFocus();
             }
+            ImGui::PopID();
         }
         ImGui::EndCombo();
     }
