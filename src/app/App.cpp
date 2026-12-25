@@ -1302,7 +1302,7 @@ void App::drawMenuBar() {
                     if (!supported) {
                         ImGui::SetItemTooltip(
                             i18n::tr("This model's card has not been worked out yet. Only the "
-                            "CW400, C400, C301, C701, CW500 and global CW300 answer the requests "
+                            "CW400, C400, C301, C701, CW500, global CW300 and 2K Pro PTZ answer the requests "
                             "this build sends."));
                     }
                 }

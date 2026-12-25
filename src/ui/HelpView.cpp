@@ -115,7 +115,7 @@ void drawControls() {
         paragraph("方向鍵或按住方向按鈕：操作支援的雲台；C：顯示／隱藏控制。Alt + 左鍵拖曳：調整排列。按住右鍵：局部放大。");
         ImGui::SeparatorText("錄影及回放");
         paragraph("R：單一鏡頭錄影；Shift+R：全部畫面錄影；A：監聽或靜音；Ctrl+O：開啟本機錄影；Ctrl+S：儲存設定。");
-        paragraph("本機錄影回放：空白鍵暫停／播放，左右方向鍵跳轉五秒；記憶卡回放：左右鍵切換影片片段，Esc 返回即時畫面。");
+        paragraph("本機錄影回放：空白鍵暫停／播放，左右方向鍵跳轉五秒；記憶卡回放：左右鍵切換影片片段，Shift+左右鍵跳轉十秒、空白鍵暫停／繼續（雲台版 2K Pro），Esc 返回即時畫面。");
         paragraph("F1：開啟或關閉說明。部分型號的雲台、補光燈或回放功能可能尚未支援。");
         return;
     }
@@ -225,7 +225,9 @@ void drawRecordingAndSound(App& app) {
         paragraph("在「檔案 → 開啟錄影」可播放本機 MKV。");
         ImGui::SeparatorText("記憶卡回放");
         paragraph("在「檢視 → 攝影機記憶卡」選擇支援的鏡頭，再選日期、小時、影片片段。Ctrl 或 Shift 搭配滑鼠可多選，按右鍵儲存原始 MP4。");
-        paragraph("副鏡頭可能逐段下載後播放；攝影機限制從片段開頭播放，不一定能精確跳至任意秒數。");
+        paragraph("下方「跳至」可直接輸入時間（例如 14:30:15，或 2026-12-24 14:30），只輸入時間時以左側選取的日期為準。");
+        paragraph("雲台版 2K Pro（chuangmi.camera.021a04）可從片段中任意秒數開始播放，拖曳時間軸、「跳至」及 ±10 秒／±1 分按鈕都會精確定位到該秒前最近的關鍵影格。其他型號限制從片段開頭播放；副鏡頭可能逐段下載後播放。");
+        paragraph("雲台版 2K Pro 另可暫停／繼續播放（「暫停」按鈕或空白鍵）、切換 1x／4x／16x 倍速（倍速時攝影機不傳送聲音，16x 會抽格），並會讀取攝影機的事件索引：小時欄顯示該小時的事件片段數，片段依米家的分類標示畫面變動、有人移動等類型。事件類型在目錄讀完後逐日補上，期間仍可播放。");
         ImGui::SeparatorText("聲音");
         paragraph("A 或「監聽」播放選取攝影機的聲音，一次只能監聽一台。");
         return;
@@ -287,6 +289,16 @@ void drawRecordingAndSound(App& app) {
     bullet("The second lens is fetched clip by clip rather than streamed, so it pauses a moment "
            "before each minute while the file arrives. That is deliberate: the camera will "
            "stream that picture only intermittently, while it hands the file over every time.");
+        bullet("The 2K Pro PTZ (chuangmi.camera.021a04) is offered as well. It offers UDP only, so "
+            "the bridge reorders the RDT channel itself, and it starts playback inside a clip: on "
+            "that model the bar, Go to and the step buttons land on the second asked for, and "
+            "Shift+Left and Shift+Right step 10 seconds. Its request shape matches Mi Home's camera "
+            "plugin and was measured against a real camera.");
+        bullet("On the 2K Pro, Pause or Space holds the picture and Continue plays on from that "
+            "second. 1x, 4x and 16x set the playback rate; the camera sends no sound above 1x and "
+            "thins 16x towards keyframes. Its per-day event index is read after the catalogue, a day at a time, so the "
+            "hour list counts the clips with a detection and each clip is labelled with what was "
+            "seen -- motion, a person moving and so on -- the way Mi Home labels them.");
         bullet("The CW400, C400, C301, C701, CW500 and global CW300 are offered. The requests were recovered from "
             "published firmware for the CW400 and CW500. C400 follows the same playback path in this "
             "build but its hardware coverage is model-specific; C301 and C701 were measured against real "
