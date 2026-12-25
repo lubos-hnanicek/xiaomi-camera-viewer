@@ -19,11 +19,12 @@ struct RegionOption {
     const char* label;
 };
 
-constexpr std::array<RegionOption, 6> kRegions{{
+constexpr std::array<RegionOption, 7> kRegions{{
     {"", "China (default)"},
     {"de", "Europe"},
     {"us", "United States"},
     {"sg", "Singapore"},
+    {"tw", "Taiwan"},
     {"ru", "Russia"},
     {"i2", "India"},
 }};

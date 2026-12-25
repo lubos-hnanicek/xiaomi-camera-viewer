@@ -16,7 +16,7 @@ import (
 // outside mainland China live in a regional shard and will 404 on the default.
 func GetBaseURL(region string) string {
 	switch region {
-	case "de", "i2", "ru", "sg", "us":
+	case "de", "i2", "ru", "sg", "us", "tw":
 		return "https://" + region + ".api.io.mi.com/app"
 	}
 	return "https://api.io.mi.com/app"

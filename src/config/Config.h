@@ -11,7 +11,7 @@ namespace xv {
 // credential for the whole account, so it is never written in the clear.
 struct AccountConfig {
     std::string userId;
-    std::string region; // "", "de", "i2", "ru", "sg" or "us"
+    std::string region; // "", "de", "i2", "ru", "sg", "tw" or "us"
     std::string token;
 
     [[nodiscard]] bool valid() const { return !userId.empty() && !token.empty(); }

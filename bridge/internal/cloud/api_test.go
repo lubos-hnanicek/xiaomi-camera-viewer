@@ -71,3 +71,9 @@ func TestCameraDevicesMergesSharedAndOwnedWithoutDuplicates(t *testing.T) {
 		t.Fatalf("camera order/results = %+v, want owned then shared", got)
 	}
 }
+
+func TestGetBaseURLTaiwan(t *testing.T) {
+	if got := GetBaseURL("tw"); got != "https://tw.api.io.mi.com/app" {
+		t.Fatalf("Taiwan API URL = %q", got)
+	}
+}
