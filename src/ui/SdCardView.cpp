@@ -15,6 +15,7 @@
 
 #include "app/App.h"
 #include "app/Theme.h"
+#include "ui/Locale.h"
 
 namespace xv {
 namespace {
@@ -67,7 +68,7 @@ private:
 std::string formatLocal(int64_t localSeconds, const char* pattern) {
     const auto point = std::chrono::sys_seconds{std::chrono::seconds{localSeconds}};
     if (std::string_view(pattern) == "date") {
-        return std::format("{:%a %d %b %Y}", point);
+        return std::format("{:%Y/%m/%d}", point);
     }
     if (std::string_view(pattern) == "hour") {
         return std::format("{:%H:00}", point);
@@ -179,12 +180,12 @@ void syncBrowser(App& app) {
 
 const char* stateLabel(const SdPlayer::Status& status) {
     switch (status.state) {
-    case SdState::Idle: return "Idle";
-    case SdState::Connecting: return "Connecting";
-    case SdState::Loading: return "Reading card";
-    case SdState::Ready: return status.filePlayback ? "Ready" : "Live";
-    case SdState::Playing: return "Playing";
-    case SdState::Failed: return "Failed";
+    case SdState::Idle: return i18n::tr("Idle");
+    case SdState::Connecting: return i18n::tr("Connecting");
+    case SdState::Loading: return i18n::tr("Reading card");
+    case SdState::Ready: return status.filePlayback ? i18n::tr("Ready") : i18n::tr("Live");
+    case SdState::Playing: return i18n::tr("Playing");
+    case SdState::Failed: return i18n::tr("Failed");
     }
     return "";
 }
@@ -212,15 +213,15 @@ void drawToolbar(App& app) {
         ImGui::SameLine();
 
         ImGui::BeginDisabled(status.state == SdState::Connecting);
-        if (ImGui::Button("Back to live")) {
+        if (ImGui::Button(i18n::tr("Back to live"))) {
             app.closeSdPlayback();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Closes the card and returns to the live grid.");
+        ImGui::SetItemTooltip(i18n::tr("Closes the card and returns to the live grid."));
         ImGui::SameLine();
 
         bool audible = status.audible;
-        if (ImGui::Checkbox("Sound", &audible)) {
+        if (ImGui::Checkbox(i18n::tr("Sound"), &audible)) {
             app.toggleSdListening();
         }
         ImGui::SameLine();
@@ -235,7 +236,7 @@ void drawToolbar(App& app) {
             ImGui::TextDisabled("%s", status.message.c_str());
         } else if (status.clips > 0) {
             LocalClock clock;
-            ImGui::TextDisabled("%zu clips, %s to %s", status.clips,
+            ImGui::TextDisabled(i18n::tr("%zu clips, %s to %s"), status.clips,
                                 formatLocal(clock.toLocal(status.oldest), "full").c_str(),
                                 formatLocal(clock.toLocal(status.newest), "full").c_str());
         } else {
@@ -244,7 +245,13 @@ void drawToolbar(App& app) {
 
         if (!status.saveMessage.empty()) {
             ImGui::SameLine();
-            ImGui::TextDisabled("%s", status.saveMessage.c_str());
+            if (i18n::chinese && status.saveMessage.starts_with("Saving ")) {
+                ImGui::TextDisabled("正在處理 %zu / %zu 段影片", status.saveDone, status.saveTotal);
+            } else if (i18n::chinese && status.saveMessage.starts_with("Saved ")) {
+                ImGui::TextDisabled("已處理 %zu / %zu 段影片（%s）", status.saveDone, status.saveTotal, status.saveMessage.c_str());
+            } else {
+                ImGui::TextDisabled("%s", i18n::tr(status.saveMessage.c_str()));
+            }
         }
 
         if (!status.error.empty()) {
@@ -264,14 +271,14 @@ int64_t drawBrowser(App& app, float height) {
 
     if (ImGui::BeginChild("##sd-browser", ImVec2(280, height), ImGuiChildFlags_Borders)) {
         if (state.days.empty()) {
-            ui::centeredNote(status.state == SdState::Loading ? "Reading the card..."
-                                                             : "Nothing on the card",
+            ui::centeredNote(status.state == SdState::Loading ? i18n::tr("Reading the card...")
+                                                             : i18n::tr("Nothing on the card"),
                              ImGui::GetContentRegionAvail().x, 80.0f);
             ImGui::EndChild();
             return 0;
         }
 
-        ImGui::TextDisabled("Day");
+        ImGui::TextDisabled(i18n::tr("Day"));
         if (ImGui::BeginListBox("##sd-days", ImVec2(-FLT_MIN, 140))) {
             for (int i = 0; i < static_cast<int>(state.days.size()); ++i) {
                 const Day& day = state.days[static_cast<size_t>(i)];
@@ -290,7 +297,7 @@ int64_t drawBrowser(App& app, float height) {
         }
         const Day& day = state.days[static_cast<size_t>(state.day)];
 
-        ImGui::TextDisabled("Hour");
+        ImGui::TextDisabled(i18n::tr("Hour"));
         if (ImGui::BeginListBox("##sd-hours", ImVec2(-FLT_MIN, 140))) {
             for (int i = 0; i < static_cast<int>(day.hours.size()); ++i) {
                 const Hour& hour = day.hours[static_cast<size_t>(i)];
@@ -310,7 +317,7 @@ int64_t drawBrowser(App& app, float height) {
         }
         const Hour& hour = day.hours[static_cast<size_t>(state.hour)];
 
-        ImGui::TextDisabled("Clip");
+        ImGui::TextDisabled(i18n::tr("Clip"));
         if (ImGui::BeginListBox("##sd-clips", ImVec2(-FLT_MIN, -FLT_MIN))) {
             LocalClock clock;
             bool openMenu = false;
@@ -321,7 +328,7 @@ int64_t drawBrowser(App& app, float height) {
                 // was actually asked for.
                 const bool playing = status.position >= clip.start && status.position < clip.end();
                 const bool marked = state.selected.contains(clip.start);
-                const char* mark = clip.event ? "  event" : "";
+                const char* mark = clip.event ? i18n::tr("  event") : "";
                 const std::string label =
                     std::format("{}  {}s{}##{}", formatLocal(clock.toLocal(clip.start), "minute"),
                                 clip.duration, mark, clip.start);
@@ -394,8 +401,8 @@ int64_t drawBrowser(App& app, float height) {
             if (ImGui::BeginPopup("##sd-clip-menu")) {
                 const size_t count = state.selected.size();
                 const std::string item =
-                    count <= 1 ? std::string("Save clip")
-                               : std::format("Save {} clips", count);
+                    count <= 1 ? std::string(i18n::tr("Save clip"))
+                               : (i18n::chinese ? std::format("儲存 {} 段影片", count) : std::format("Save {} clips", count));
                 if (ImGui::MenuItem(item.c_str(), nullptr, false, count > 0)) {
                     std::vector<SdClip> clips;
                     clips.reserve(count);
@@ -616,13 +623,13 @@ void drawPicture(App& app, float height) {
         bool zoomActive = false;
 
         if (view == nullptr) {
-            const char* note = "Waiting for the camera";
+            const char* note = i18n::tr("Waiting for the camera");
             if (!status.error.empty()) {
                 note = status.error.c_str();
             } else if (status.filePlayback && status.state == SdState::Playing) {
-                note = status.message.empty() ? "Fetching the recording" : status.message.c_str();
+                note = status.message.empty() ? i18n::tr("Fetching the recording") : status.message.c_str();
             } else if (status.filePlayback) {
-                note = "Pick a clip to play this lens";
+                note = i18n::tr("Pick a clip to play this lens");
             }
             ui::centeredNote(note, area.x, area.y);
         } else {

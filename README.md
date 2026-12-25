@@ -71,6 +71,8 @@ folder is not writable.
 - Automatic reconnection with backoff when a camera drops the session
 - Sign-in handles captchas and two-step verification; the resulting token is
   stored encrypted with your Windows account key
+- An English or Traditional Chinese (Taiwan) interface, switched from the
+  Language menu
 
 Out of scope for now: two-way audio. Talking back needs an encoder and the
 return channel worked out; listening does not, and is implemented.

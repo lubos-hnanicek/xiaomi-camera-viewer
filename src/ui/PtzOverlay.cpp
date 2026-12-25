@@ -12,6 +12,7 @@
 #include "app/App.h"
 #include "app/Theme.h"
 #include "cloud/Miot.h"
+#include "ui/Locale.h"
 
 namespace xv {
 namespace {
@@ -48,7 +49,7 @@ constexpr const char* kMuteLabel = "Mute";
 // moves one step per command, so the worker repeats it for as long as this stays
 // held down.
 bool holdButton(const char* label, ImVec2 size) {
-    ImGui::Button(label, size);
+    ImGui::Button(i18n::tr(label), size);
     return ImGui::IsItemActive();
 }
 
@@ -128,7 +129,7 @@ Controls readControls(const App& app, const CameraStream& stream) {
         } else if (controls.recording) {
             // Kept short because it has to fit beside the button. What it is
             // waiting for is a keyframe, which the tooltip says.
-            controls.recordingLabel = "starting";
+            controls.recordingLabel = i18n::tr("starting");
         }
     }
 
@@ -162,11 +163,11 @@ struct PadMetrics {
 };
 
 float buttonWidthFor(const char* label) {
-    return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    return ImGui::CalcTextSize(i18n::tr(label)).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 }
 
 float nightButtonWidthFor(const char* label) {
-    return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 1.5f;
+    return ImGui::CalcTextSize(i18n::tr(label)).x + ImGui::GetStyle().FramePadding.x * 1.5f;
 }
 
 PadMetrics measurePad(const Controls& controls) {
@@ -259,7 +260,7 @@ bool litButton(const char* label, bool lit, ImVec2 size, ImVec4 tint) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, tint);
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.06f, 0.08f, 1.0f));
     }
-    const bool pressed = ImGui::Button(label, size);
+    const bool pressed = ImGui::Button(i18n::tr(label), size);
     if (lit) {
         ImGui::PopStyleColor(4);
     }
@@ -269,7 +270,7 @@ bool litButton(const char* label, bool lit, ImVec2 size, ImVec4 tint) {
 void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
                        const Controls& controls) {
     if (controls.unavailable) {
-        ImGui::TextColored(theme::kFailed, "Controls unavailable");
+        ImGui::TextColored(theme::kFailed, i18n::tr("Controls unavailable"));
         ImGui::SetItemTooltip("%s", stream.miotError.c_str());
         return;
     }
@@ -285,7 +286,7 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
         if (litButton(kAlarmLabel, controls.alarm.on(), toggleSize, theme::kFailed)) {
             app.writeSetting(stream, *controls.alarm.property, Json(!controls.alarm.on()));
         }
-        ImGui::SetItemTooltip("The camera's audible alarm");
+        ImGui::SetItemTooltip(i18n::tr("The camera's audible alarm"));
     }
 
     if (controls.light.shown) {
@@ -295,11 +296,11 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
         if (litButton(kLightLabel, controls.light.on(), toggleSize, theme::kAccent)) {
             app.writeSetting(stream, *controls.light.property, Json(!controls.light.on()));
         }
-        ImGui::SetItemTooltip("The camera's fill light");
+        ImGui::SetItemTooltip(i18n::tr("The camera's fill light"));
     }
 
     if (controls.night.shown) {
-        ImGui::TextColored(theme::kMuted, "Night vision");
+        ImGui::TextColored(theme::kMuted, i18n::tr("Night vision"));
 
         const auto& options = controls.night.property->options;
         for (size_t i = 0; i < options.size(); ++i) {
@@ -330,14 +331,14 @@ void drawListenControl(App& app, CameraStream& stream, const PadMetrics& pad,
     ImGui::EndDisabled();
 
     if (silent) {
-        ImGui::SetItemTooltip("This camera is not sending any audio");
+        ImGui::SetItemTooltip(i18n::tr("This camera is not sending any audio"));
     } else if (!controls.audioError.empty()) {
-        ImGui::SetItemTooltip("No sound: %s", controls.audioError.c_str());
+        ImGui::SetItemTooltip(i18n::tr("No sound: %s"), controls.audioError.c_str());
     } else if (controls.listening) {
-        ImGui::SetItemTooltip("Listening to %s. Use the Windows volume mixer to set the level.",
+        ImGui::SetItemTooltip(i18n::tr("Listening to %s. Use the Windows volume mixer to set the level."),
                               controls.audioFormat.c_str());
     } else {
-        ImGui::SetItemTooltip("Hear this camera (%s). Only one camera plays at a time.",
+        ImGui::SetItemTooltip(i18n::tr("Hear this camera (%s). Only one camera plays at a time."),
                               controls.audioFormat.c_str());
     }
 }
@@ -353,14 +354,14 @@ void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
     }
 
     if (!controls.recordingError.empty()) {
-        ImGui::SetItemTooltip("Recording stopped: %s", controls.recordingError.c_str());
+        ImGui::SetItemTooltip(i18n::tr("Recording stopped: %s"), controls.recordingError.c_str());
     } else if (controls.recordingLive) {
-        ImGui::SetItemTooltip("Writing %s", controls.recordingFile.c_str());
+        ImGui::SetItemTooltip(i18n::tr("Writing %s"), controls.recordingFile.c_str());
     } else if (controls.recording) {
-        ImGui::SetItemTooltip("Waiting for a keyframe, which is where the file has to start");
+        ImGui::SetItemTooltip(i18n::tr("Waiting for a keyframe, which is where the file has to start"));
     } else {
-        ImGui::SetItemTooltip("Save this stream to a Matroska file, exactly as the camera "
-                              "sends it, with its audio");
+        ImGui::SetItemTooltip(i18n::tr("Save this stream to a Matroska file, exactly as the camera "
+                              "sends it, with its audio"));
     }
 
     ImGui::SameLine(rowStart + rowWidth - pad.listen.x);
@@ -373,7 +374,7 @@ void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
     ImGui::AlignTextToFramePadding();
 
     if (!controls.recordingLive) {
-        ImGui::TextColored(theme::kPending, "%s", controls.recordingLabel.c_str());
+        ImGui::TextColored(theme::kPending, "%s", i18n::tr(controls.recordingLabel.c_str()));
         return;
     }
 
