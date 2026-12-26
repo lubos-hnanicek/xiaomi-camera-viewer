@@ -159,6 +159,47 @@ const std::vector<MiotAction> kPtz2kProActions = {
     {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
 };
 
+// The AW200 (isa.camera.hlc9a) is a fixed outdoor camera with a short spec:
+// no pan and tilt, no fill light or siren service, and the restart action in
+// the vendor service rather than in camera-control. Night vision counts 0 as
+// off, and sensitivity runs 1 to 3.
+const std::vector<MiotProperty> kAw200Properties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"image-rollover", "Flip image", "Image", 2, 2, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "On"}, {2, "Auto"}}},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 4, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 3, 1, MiotType::Bool, true},
+    {"recording-mode", "Recording mode", "Recording", 2, 7, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Continuous"}, {1, "On motion"}, {2, "Off"}}},
+    {"sd-status", "SD card", "Recording", 4, 1, MiotType::Enum, false, 0, 0, 1,
+     {{0, "Ready"},
+      {1, "Not inserted"},
+      {2, "Low space"},
+      {3, "Device error"},
+      {4, "Formatting"},
+      {5, "Ejected"}}},
+    {"sd-total", "SD total (KB)", "Recording", 4, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 4, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 4, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 1, 30, 1, {},
+     "Minutes to wait before raising the same alarm again."},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{1, "Low"}, {2, "Medium"}, {3, "High"}}},
+    {"motion-detection-start-time", "Active from", "Detection", 5, 4, MiotType::String, true},
+    {"motion-detection-end-time", "Active until", "Detection", 5, 5, MiotType::String, true},
+};
+
+const std::vector<MiotAction> kAw200Actions = {
+    {"restart-device", "Restart camera", "Maintenance", 6, 1, true,
+     "The camera will be offline for around a minute."},
+    {"sd-format", "Format SD card", "Maintenance", 4, 1, true,
+     "Erases every recording on the card. This cannot be undone."},
+    {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
+};
+
 // The CW501D shares the CW500's stream protocol, but its MIoT spec has
 // different enum values and several controls under different service ids.
 const std::vector<MiotProperty> kCw501dProperties = {
@@ -587,6 +628,9 @@ const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
     if (isPtz2kPro(model)) {
         return kPtz2kProProperties;
     }
+    if (isAw200(model)) {
+        return kAw200Properties;
+    }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {
             return kC500ProProperties;
@@ -620,6 +664,9 @@ const std::vector<MiotAction>& cameraActions(const std::string& model) {
     }
     if (isPtz2kPro(model)) {
         return kPtz2kProActions;
+    }
+    if (isAw200(model)) {
+        return kAw200Actions;
     }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {

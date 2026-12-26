@@ -105,6 +105,25 @@ int main() {
         assert(action(cameraActions("chuangmi.camera.021a04"), "sd-format") != nullptr);
     }
 
+    {
+        // The AW200 has its own table: night vision counts 0 as off, and the
+        // restart action sits in the vendor service, not in camera-control.
+        const auto& aw200 = cameraProperties("isa.camera.hlc9a");
+        assert(!aw200.empty());
+        const MiotProperty* night = property(aw200, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(night->options.size() == 3 && night->options[0].value == 0 &&
+               std::string_view(night->options[0].label) == "Off");
+        const MiotProperty* sensitivity = property(aw200, "detection-sensitivity");
+        assert(sensitivity != nullptr && sensitivity->options.size() == 3 &&
+               sensitivity->options[0].value == 1);
+        assert(property(aw200, "hl-get-location") == nullptr);
+        assert(property(aw200, "hdr-mode") == nullptr);
+        const MiotAction* restart = action(cameraActions("isa.camera.hlc9a"), "restart-device");
+        assert(restart != nullptr && restart->siid == 6 && restart->aiid == 1);
+        assert(action(cameraActions("isa.camera.hlc9a"), "ptz-calibrate") == nullptr);
+    }
+
     assert(cameraProperties("xiaomi.camera.unverified").empty());
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;
