@@ -916,6 +916,11 @@ func (s *Session) armDeadline() {
 }
 
 func (s *Session) applyDeadlineLocked() {
+	// A lens on a shared connection has no client of its own; the connection's
+	// reader keeps its deadline (sharedPhysical.reader).
+	if s.shared != nil {
+		return
+	}
 	if s.paused {
 		_ = s.client.SetDeadline(time.Time{})
 		return

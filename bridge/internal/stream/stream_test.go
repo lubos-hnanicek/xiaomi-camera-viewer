@@ -445,3 +445,12 @@ func TestScanAnnexBIgnoresEmulationPreventionPattern(t *testing.T) {
 		t.Error("emulation prevention bytes were mistaken for a start code")
 	}
 }
+
+// A lens on a shared (dual-lens) connection has no client of its own: the
+// connection's reader keeps the deadline. Starting playback on one used to
+// set it through the missing client, a nil dereference that took the app down.
+func TestSharedSessionLeavesTheDeadlineToTheConnection(t *testing.T) {
+	session := &Session{shared: &sharedPhysical{}}
+	session.setPaused(false)
+	session.setPaused(true)
+}
