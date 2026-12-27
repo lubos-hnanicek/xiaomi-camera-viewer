@@ -42,6 +42,9 @@ type Device struct {
 	Model string `json:"model"`
 	MAC   string `json:"mac"`
 	IP    string `json:"localip"`
+	// The Wi-Fi signal in dBm as the device last reported it to the cloud, 0
+	// when it has not. Mi Home's network page shows this figure as RSSI.
+	RSSI int `json:"rssi"`
 }
 
 // IsCamera reports whether a device exposes a video stream. Doorbells use the

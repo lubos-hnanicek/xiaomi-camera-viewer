@@ -71,3 +71,14 @@ func TestCameraDevicesMergesSharedAndOwnedWithoutDuplicates(t *testing.T) {
 		t.Fatalf("camera order/results = %+v, want owned then shared", got)
 	}
 }
+
+func TestDeviceCarriesTheWiFiSignal(t *testing.T) {
+	// As device_list reports a 2K Pro whose Mi Home network page shows -60.
+	var d Device
+	if err := json.Unmarshal([]byte(`{"did":"1","model":"chuangmi.camera.021a04","rssi":-60}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.RSSI != -60 {
+		t.Fatalf("RSSI = %d, want -60", d.RSSI)
+	}
+}

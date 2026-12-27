@@ -260,6 +260,7 @@ func handleDeviceList(request []byte) []byte {
 			"name":  d.Name,
 			"model": d.Model,
 			"ip":    d.IP,
+			"rssi":  d.RSSI,
 			"mac":   d.MAC,
 		})
 	}

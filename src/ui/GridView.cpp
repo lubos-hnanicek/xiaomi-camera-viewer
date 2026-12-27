@@ -251,6 +251,13 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         } else {
             detail = status.message;
         }
+        // What Mi Home's network page calls RSSI, as the camera last reported
+        // it to the cloud. Shown in dBm: Mi Home's percentage is worked out in
+        // the app and its formula is not known.
+        if (const int rssi = app.cameraRssi(stream.config.did); rssi < 0) {
+            const std::string signal = std::format("Wi-Fi {} dBm", rssi);
+            detail = detail.empty() ? signal : std::format("{}  {}", detail, signal);
+        }
 
         // A recording has to be visible on a tile nobody is looking at, because
         // that is exactly when it is forgotten about. The same goes for which
