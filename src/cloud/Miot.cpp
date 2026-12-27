@@ -159,6 +159,57 @@ const std::vector<MiotAction> kPtz2kProActions = {
     {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
 };
 
+// IMILAB EC6 Dual Pro (chuangmi.camera.068ac1), from its public specification
+// as #19's diagnostics read it. Night vision counts 0 as auto, sensitivity runs
+// 0 to 2, the card sizes are in KB, and each lens has its own power switch in
+// the vendor service.
+const std::vector<MiotProperty> kEc6DualProperties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"image-rollover", "Flip image", "Image", 2, 4, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Auto"}, {1, "Off"}, {2, "On"}}},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 6, MiotType::Bool, true},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 5, MiotType::Bool, true},
+    {"image-distortion-correction", "Distortion correction", "Image", 2, 14, MiotType::Bool, true},
+    {"human-tracking", "Track people", "Tracking", 2, 9, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 4, 1, MiotType::Bool, true},
+    {"recording-mode", "Recording mode", "Recording", 2, 11, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Continuous"}, {1, "On motion"}, {2, "Off"}}},
+    {"sd-status", "SD card", "Recording", 3, 1, MiotType::Enum, false, 0, 0, 1,
+     {{0, "Ready"},
+      {1, "Not inserted"},
+      {2, "Full"},
+      {3, "Damaged"},
+      {4, "Formatting"},
+      {5, "Ejected"},
+      {6, "Repairing"},
+      {7, "Ejecting"},
+      {8, "Not initialised"},
+      {9, "Low space"}}},
+    {"sd-total", "SD total (KB)", "Recording", 3, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 3, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 3, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 1, 30, 1, {},
+     "Minutes to wait before raising the same alarm again."},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "Medium"}, {2, "High"}}},
+    {"motion-detection-start-time", "Active from", "Detection", 5, 4, MiotType::String, true},
+    {"motion-detection-end-time", "Active until", "Detection", 5, 5, MiotType::String, true},
+    {"dome-switch", "Motorised lens on", "Dual lens", 20, 5, MiotType::Bool, true},
+    {"box-switch", "Fixed lens on", "Dual lens", 20, 4, MiotType::Bool, true},
+};
+
+const std::vector<MiotAction> kEc6DualActions = {
+    {"ptz-calibrate", "Calibrate pan and tilt", "Pan and tilt", 2, 3, false},
+    {"restart-device", "Restart camera", "Maintenance", 2, 2, true,
+     "The camera will be offline for around a minute."},
+    {"sd-format", "Format SD card", "Maintenance", 3, 1, true,
+     "Erases every recording on the card. This cannot be undone."},
+    {"sd-eject", "Eject SD card", "Maintenance", 3, 2, false},
+};
+
 // The CW501D shares the CW500's stream protocol, but its MIoT spec has
 // different enum values and several controls under different service ids.
 const std::vector<MiotProperty> kCw501dProperties = {
@@ -587,6 +638,9 @@ const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
     if (isPtz2kPro(model)) {
         return kPtz2kProProperties;
     }
+    if (isEc6Dual(model)) {
+        return kEc6DualProperties;
+    }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {
             return kC500ProProperties;
@@ -620,6 +674,9 @@ const std::vector<MiotAction>& cameraActions(const std::string& model) {
     }
     if (isPtz2kPro(model)) {
         return kPtz2kProActions;
+    }
+    if (isEc6Dual(model)) {
+        return kEc6DualActions;
     }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {

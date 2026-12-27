@@ -82,6 +82,12 @@ struct CameraConfig {
 // sdPlaybackQuirks.
 [[nodiscard]] bool isPtz2kPro(const std::string& model);
 
+// IMILAB EC6 Dual Pro (chuangmi.camera.068ac1): a pan-tilt lens recording on
+// storage channel 0 and a fixed lens on channel 10. Mi Home's plugin for it
+// (1018838) is the 2K Pro's family and drives the pan-tilt lens with the same
+// motor command. Only the pan-tilt lens is opened for now.
+[[nodiscard]] bool isEc6Dual(const std::string& model);
+
 // Models with a verified SD-card catalogue and playback path.
 [[nodiscard]] bool supportsSdPlayback(const std::string& model);
 

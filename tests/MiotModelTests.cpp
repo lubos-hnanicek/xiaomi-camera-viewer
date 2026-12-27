@@ -105,6 +105,24 @@ int main() {
         assert(action(cameraActions("chuangmi.camera.021a04"), "sd-format") != nullptr);
     }
 
+    {
+        // The EC6 Dual Pro has its own table: night vision counts 0 as auto,
+        // the card is siid 3, and each lens has a power switch in siid 20.
+        const auto& ec6 = cameraProperties("chuangmi.camera.068ac1");
+        assert(!ec6.empty());
+        const MiotProperty* night = property(ec6, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(night->options.size() == 3 && night->options[0].value == 0 &&
+               std::string_view(night->options[0].label) == "Auto");
+        assert(property(ec6, "sd-total")->siid == 3);
+        assert(property(ec6, "dome-switch")->siid == 20 && property(ec6, "dome-switch")->piid == 5);
+        assert(property(ec6, "box-switch")->piid == 4);
+        assert(property(ec6, "on")->siid == 2 && property(ec6, "motion-detection")->siid == 5);
+        const MiotAction* calibrate = action(cameraActions("chuangmi.camera.068ac1"), "ptz-calibrate");
+        assert(calibrate != nullptr && calibrate->siid == 2 && calibrate->aiid == 3);
+        assert(action(cameraActions("chuangmi.camera.068ac1"), "sd-format")->siid == 3);
+    }
+
     assert(cameraProperties("xiaomi.camera.unverified").empty());
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;
