@@ -70,6 +70,11 @@ struct CameraStream {
     VideoFrameTexture texture;
     std::unique_ptr<MiotClient> miot;
 
+    // Paused by the user: the worker is stopped and the tile keeps the last
+    // picture until played again. Not saved, so the next launch, or restarting
+    // all streams, plays every camera again.
+    bool paused = false;
+
     // Every MIoT operation is a cloud round trip, so they run off the UI thread
     // and one at a time per camera. The task yields an error message, empty on
     // success. While it is busy the settings controls are disabled, which also
@@ -211,9 +216,18 @@ public:
 
     void startStreams();
     void stopStreams(bool preserveGlobalRecording = false);
+    // Restarting a paused camera plays it again.
     void restartStream(
         CameraStream& stream,
         std::optional<std::filesystem::path> rawCapturePath = std::nullopt);
+
+    // Stops one camera's stream and keeps its last picture, or plays it again.
+    void pauseStream(CameraStream& stream);
+    void resumeStream(CameraStream& stream);
+    // Pauses every enabled camera that is playing, or, when none is, plays
+    // every paused one again.
+    void togglePauseAll();
+    [[nodiscard]] bool anyStreamPlaying() const;
     [[nodiscard]] bool startRawVideoCapture(CameraStream& stream, const std::string& profile);
     void stopRawVideoCapture(CameraStream& stream);
 

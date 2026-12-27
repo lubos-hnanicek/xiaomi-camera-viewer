@@ -2019,8 +2019,50 @@ void App::restartStream(CameraStream& stream,
         stream.worker->stop();
     }
     stream.texture.reset();
+    stream.paused = false;
     if (stream.config.enabled) {
         stream.worker->start(gpu_, stream.config, config_.account, std::move(rawCapturePath));
+    }
+}
+
+void App::pauseStream(CameraStream& stream) {
+    if (stream.paused || !stream.config.enabled || !stream.worker) {
+        return;
+    }
+    if (cameraDiagnostics_.busy() && stream.config.did == diagnosticCameraDid_) {
+        return;
+    }
+    // Paused means nothing comes from this camera: no sound from it, and no
+    // file that quietly picks up again in a new part when it is played.
+    stream.worker->mute();
+    stream.worker->stopRecording();
+    stream.worker->stop();
+    stream.paused = true;
+    XV_INFO("{}: paused", stream.config.label());
+}
+
+void App::resumeStream(CameraStream& stream) {
+    if (!stream.paused) {
+        return;
+    }
+    XV_INFO("{}: playing again", stream.config.label());
+    restartStream(stream);
+}
+
+bool App::anyStreamPlaying() const {
+    return std::any_of(streams_.begin(), streams_.end(), [](const auto& stream) {
+        return stream->config.enabled && !stream->paused;
+    });
+}
+
+void App::togglePauseAll() {
+    const bool pause = anyStreamPlaying();
+    for (auto& stream : streams_) {
+        if (pause) {
+            pauseStream(*stream);
+        } else {
+            resumeStream(*stream);
+        }
     }
 }
 
