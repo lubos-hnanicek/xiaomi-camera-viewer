@@ -56,6 +56,23 @@ struct MiotAction {
     const char* help = nullptr;
 };
 
+// Reads a boolean property's value. Some cameras report one as 0 or 1, or as
+// "true" or "false", rather than as a JSON boolean, and all of them mean the
+// same thing.
+inline bool miotTruthy(const Json& value) {
+    if (value.is_boolean()) {
+        return value.get<bool>();
+    }
+    if (value.is_number()) {
+        return value.get<double>() != 0.0;
+    }
+    if (value.is_string()) {
+        const auto& text = value.get_ref<const std::string&>();
+        return text == "true" || text == "1";
+    }
+    return false;
+}
+
 // The current value of one property, as last read from the camera.
 struct MiotValue {
     int siid = 0;
@@ -64,7 +81,7 @@ struct MiotValue {
     int code = 0;
     Json value;
 
-    [[nodiscard]] bool asBool() const { return value.is_boolean() ? value.get<bool>() : false; }
+    [[nodiscard]] bool asBool() const { return miotTruthy(value); }
     [[nodiscard]] int asInt() const { return value.is_number() ? value.get<int>() : 0; }
     [[nodiscard]] std::string asString() const {
         return value.is_string() ? value.get<std::string>() : std::string{};
