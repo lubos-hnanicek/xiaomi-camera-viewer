@@ -106,6 +106,13 @@ Selected CS2 fixes were also ported from later upstream commits:
   no public capture establishes independent MISS channels or the CW500 packet
   tags. Its MIoT controls come from the public
   [700sa specification](https://home.miot-spec.com/spec/isa.camera.700sa).
+- The IMILAB EC6 Dual Pro (`chuangmi.camera.068ac1`) is handled from Mi Home's
+  plugin for it (1018838, the 2K Pro PTZ's family): its pan-tilt lens is channel
+  0 and its fixed lens channel 10, the pan-tilt lens turns with `0x112`
+  `{"operation":n}`, one lens plays from the card with the 2K Pro's request, and
+  profile 3 is the top quality (2880x1620). A user confirmed pan and tilt, the
+  resolution, the settings and SD playback of the pan-tilt lens (issue #19). The
+  fixed lens is not opened yet.
 - Dual-lens CW500 sessions are pooled by device. When both logical lenses are
   open, one video-start command enables `videoquality` and `videoquality2`, and
   the two interleaved pictures are demultiplexed into the two existing frame

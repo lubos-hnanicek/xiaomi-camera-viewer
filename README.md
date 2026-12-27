@@ -1,7 +1,8 @@
 # Xiaomi Camera Viewer
 
 A native Windows application for watching and controlling Xiaomi CW400 and CW500
-cameras, with provisional support for the CW501D, CW300, C301, C701 and CW700S.
+cameras, with provisional support for the CW501D, CW300, C301, C701, CW700S and
+the pan-tilt lens of the IMILAB EC6 Dual Pro.
 One executable, no Docker, no WSL, no browser.
 
 Video travels straight from the camera to your PC over the local network.
@@ -66,8 +67,8 @@ folder is not writable.
   image flip, motion detection and sensitivity, tracking, fill light, siren,
   indicator LED, recording mode and SD card status
 - Playback of the footage on a camera's own SD card, browsed by day, hour and
-  clip, on the CW400, C400, C301, C701, global CW300, 2K Pro PTZ and both lenses
-  of the CW500; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
+  clip, on the CW400, C400, C301, C701, global CW300, 2K Pro PTZ, both lenses
+  of the CW500 and the EC6 Dual Pro's pan-tilt lens; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
   playback and Mi Home's event labels
 - Both lenses of a dual-lens CW500 or CW501D as independent tiles over one camera
   session
@@ -685,6 +686,23 @@ passes used for the other models: `scripts/probe-quality.ps1`,
 `scripts/probe-audio.ps1`, `scripts/probe-ptz.ps1` and
 `scripts/probe-presets.ps1`.
 
+## IMILAB EC6 Dual Pro
+
+The EC6 Dual Pro (`chuangmi.camera.068ac1`) has a pan-tilt lens, which records
+on SD channel 0, and a fixed lens, which records on channel 10. Mi Home's plugin
+for it (1018838) belongs to the 2K Pro PTZ's family. It turns the pan-tilt lens
+with the same `0x112` payload, and plays one lens from the card with
+`autoswitchtolive` 0, `offset`, `speed` and `avchannelmerge` 1.
+
+The viewer opens the pan-tilt lens. It offers pan and tilt, SD playback from
+channel 0 over TCP, and profile 3 for **High**, which is what the plugin uses
+for the top quality and gives 2880x1620. Its settings come from a table
+transcribed from the public
+[068ac1 specification](https://home.miot-spec.com/spec/chuangmi.camera.068ac1),
+with a power switch for each lens. A user confirmed pan and tilt, the
+resolution, the settings and SD playback on a camera (issue #19). The fixed lens
+is not offered yet.
+
 ## Dual-lens sessions
 
 The CW500 accepts both `videoquality` and `videoquality2` in one video-start
@@ -773,7 +791,8 @@ stop command and holding a direction simply repeats the step. The camera reports
 where it ended up in its reply, which is how the mapping from each arrow to each
 motor was checked rather than assumed.
 
-The 2K Pro PTZ takes the same payload and turns about 2 degrees per step. Holding
+The 2K Pro PTZ and the EC6 Dual Pro's pan-tilt lens take the same payload. The
+2K Pro PTZ turns about 2 degrees per step. Holding
 a direction repeats the step every 200 ms on that model, the rate Mi Home uses,
 which pans it at about 10 degrees a second; other models repeat every 300 ms.
 
@@ -815,8 +834,9 @@ for working out a model that does not respond to the payload above.
   picture and the arrow keys jump to another clip's start; playing from a moment
   part-way through a clip still means playing that clip from its beginning.
 - **SD card playback is limited to the CW400, C400, C301, C701, the CW500, the
-  global CW300 and the 2K Pro PTZ.** The requests came from the CW400 and CW500
-  boards' firmware, and the CW300, C301, C701 and 2K Pro PTZ were confirmed by
+  global CW300, the 2K Pro PTZ and the EC6 Dual Pro's pan-tilt lens.** The
+  requests came from the CW400 and CW500 boards' firmware, and the CW300, C301,
+  C701, 2K Pro PTZ and EC6 Dual Pro were confirmed by
   running them against real hardware. C400 (`chuangmi.camera.039a04`) is
   included by the current build, but its hardware coverage is model-specific.
   The China CW300 (`moc001`) and other models are greyed out in the menu rather
