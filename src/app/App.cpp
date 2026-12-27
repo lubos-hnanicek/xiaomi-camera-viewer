@@ -2477,6 +2477,16 @@ void App::toggleSdListening() {
 
     // Only one thing may hold the speaker, so whatever had it gives it up.
     muteAll();
+
+    // The speaker is started on first use. Without this, playback is silent
+    // unless a live camera was listened to earlier in the session.
+    std::string error;
+    if (!audio_.start(error)) {
+        XV_ERROR("{}", error);
+        return;
+    }
+    audio_.reset();
+
     sdPlayer_.listen(&audio_);
 }
 
