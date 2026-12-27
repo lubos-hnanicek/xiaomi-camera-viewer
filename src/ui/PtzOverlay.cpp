@@ -36,9 +36,16 @@ constexpr const char* kAlarmKey = "hl-audible-alarm";
 // fill light, which is the one that changes the picture.
 constexpr const char* kLightKey = "hl-filllight-switch";
 constexpr const char* kNightKey = "night-shot";
+// The two settings asked for most often from the picture itself. Switching the
+// camera off stops its picture, so the pad is also drawn over a camera that
+// reports being off, to switch it back on from the same place.
+constexpr const char* kPowerKey = "on";
+constexpr const char* kMotionKey = "motion-detection";
 
 constexpr const char* kAlarmLabel = "Alarm";
 constexpr const char* kLightLabel = "LED";
+constexpr const char* kPowerLabel = "Camera";
+constexpr const char* kMotionLabel = "Motion";
 constexpr const char* kRecordLabel = "Record";
 constexpr const char* kStopLabel = "Stop";
 constexpr const char* kListenLabel = "Listen";
@@ -63,6 +70,8 @@ struct Quick {
 };
 
 struct Controls {
+    Quick power;
+    Quick motion;
     Quick alarm;
     Quick light;
     Quick night;
@@ -138,6 +147,8 @@ Controls readControls(const App& app, const CameraStream& stream) {
         return controls;
     }
 
+    controls.power = quickControl(stream, kPowerKey);
+    controls.motion = quickControl(stream, kMotionKey);
     controls.alarm = quickControl(stream, kAlarmKey);
     controls.light = quickControl(stream, kLightKey);
     controls.night = quickControl(stream, kNightKey);
@@ -178,6 +189,7 @@ PadMetrics measurePad(const Controls& controls) {
     const float frame = ImGui::GetFrameHeight();
     const float text = ImGui::GetTextLineHeight();
 
+    const bool switches = controls.power.shown || controls.motion.shown;
     const bool toggles = controls.alarm.shown || controls.light.shown;
     const auto segments =
         controls.night.shown ? controls.night.property->options.size() : size_t{0};
@@ -196,6 +208,12 @@ PadMetrics measurePad(const Controls& controls) {
     }
     if (controls.arrows) {
         width = std::max(width, arrow * 3.0f + m.spacing.x * 2.0f);
+    }
+    if (switches) {
+        width = std::max(width, (std::max(buttonWidthFor(kPowerLabel),
+                                          buttonWidthFor(kMotionLabel))) *
+                                        2.0f +
+                                    m.spacing.x);
     }
     if (toggles) {
         width = std::max(width, (std::max(buttonWidthFor(kAlarmLabel),
@@ -221,6 +239,10 @@ PadMetrics measurePad(const Controls& controls) {
     }
     if (controls.unavailable) {
         content += text;
+        rows += 1;
+    }
+    if (switches) {
+        content += frame;
         rows += 1;
     }
     if (toggles) {
@@ -275,6 +297,33 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
     }
 
     ImGui::BeginDisabled(controls.locked);
+
+    const bool pair = controls.power.shown && controls.motion.shown;
+    const ImVec2 switchSize = pair ? pad.toggle : ImVec2(-1.0f, pad.toggle.y);
+
+    if (controls.power.shown) {
+        const bool on = controls.power.on();
+        if (litButton(kPowerLabel, on, switchSize, theme::kLive)) {
+            app.writeSetting(stream, *controls.power.property, Json(!on));
+            // Reconnected at once rather than at the end of whatever backoff
+            // the stream reached while the camera sent nothing.
+            if (!on) {
+                app.restartStream(stream);
+            }
+        }
+        ImGui::SetItemTooltip(on ? "The camera is on. Switching it off stops its picture."
+                                 : "The camera is off. Click to switch it on.");
+    }
+
+    if (controls.motion.shown) {
+        if (pair) {
+            ImGui::SameLine();
+        }
+        if (litButton(kMotionLabel, controls.motion.on(), switchSize, theme::kAccent)) {
+            app.writeSetting(stream, *controls.motion.property, Json(!controls.motion.on()));
+        }
+        ImGui::SetItemTooltip("Motion detection: the camera records and alerts when something moves");
+    }
 
     const bool both = controls.alarm.shown && controls.light.shown;
     const ImVec2 toggleSize = both ? pad.toggle : ImVec2(-1.0f, pad.toggle.y);
@@ -390,6 +439,20 @@ void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
 }
 
 } // namespace
+
+bool cameraSwitchedOff(App& app, CameraStream& stream) {
+    const MiotProperty* power = findCameraProperty(stream.config.model, kPowerKey);
+    if (power == nullptr || !stream.miot) {
+        return false;
+    }
+    // A camera that is off sends no picture for the pad to be drawn over, so
+    // this is what asks for its settings in that case.
+    if (!stream.miotLoaded && !stream.miotTask.busy() && stream.miotError.empty()) {
+        app.loadSettingsFor(stream);
+    }
+    const std::optional<MiotValue> value = stream.miot->find(power->siid, power->piid);
+    return value.has_value() && value->present && !value->asBool();
+}
 
 void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float width, float height) {
     // The pad shows live camera state, so looking at it is what triggers the
