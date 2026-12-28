@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <exception>
 #include <format>
+#include <iterator>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -77,6 +78,9 @@ std::string formatLocal(int64_t localSeconds, const char* pattern) {
     if (std::string_view(pattern) == "minute") {
         return std::format("{:%H:%M:%S}", point);
     }
+    if (std::string_view(pattern) == "hm") {
+        return std::format("{:%H:%M}", point);
+    }
     return std::format("{:%Y-%m-%d %H:%M:%S}", point);
 }
 
@@ -85,6 +89,10 @@ constexpr int64_t kHour = 60 * 60;
 
 int64_t floorTo(int64_t value, int64_t unit) {
     return (value >= 0 ? value / unit : (value - unit + 1) / unit) * unit;
+}
+
+int64_t ceilTo(int64_t value, int64_t unit) {
+    return floorTo(value + unit - 1, unit);
 }
 
 // The catalogue, arranged the way it is chosen from: a day, then an hour within
@@ -664,6 +672,16 @@ SdZoomState& sdZoomState() {
 struct SdSeekState {
     bool dragging = false;
     int64_t preview = 0;
+    // The stretch of the selected day the bar shows: all of it until the wheel
+    // zooms in. Kept against the day's range, so another day opens whole.
+    int64_t dayBegin = 0;
+    int64_t dayEnd = 0;
+    int64_t viewBegin = 0;
+    int64_t viewEnd = 0;
+    // Where playback was last frame, to tell a recording running off a zoomed
+    // bar, or a jump, from browsing elsewhere on it.
+    int64_t lastAt = 0;
+    int64_t lastRequested = 0;
 };
 
 // Padding inside the seek bar's frame, shared with the room reserved for it.
@@ -672,6 +690,157 @@ constexpr ImVec2 kSeekPadding{12.0f, 8.0f};
 SdSeekState& sdSeekState() {
     static SdSeekState state;
     return state;
+}
+
+// The narrowest the bar zooms to, about two clips.
+constexpr int64_t kMinBarSpan = 120;
+
+// Where instants fall on the bar. It follows ImGui's own placement of an
+// integer slider's grab, including the wider grab a short range gets, so the
+// marks and ticks sit where the grab would. Read from the slider just drawn.
+struct BarMap {
+    float left = 0.0f;
+    float usable = 0.0f;
+    int64_t begin = 0;
+    int64_t end = 0;
+
+    [[nodiscard]] bool valid() const { return usable > 0.0f && end > begin; }
+    [[nodiscard]] float xAt(int64_t instant) const {
+        return left + static_cast<float>(static_cast<double>(instant - begin) /
+                                         static_cast<double>(end - begin)) *
+                          usable;
+    }
+    [[nodiscard]] int64_t instantAt(float x) const {
+        const double t = std::clamp(static_cast<double>((x - left) / usable), 0.0, 1.0);
+        return begin + static_cast<int64_t>(t * static_cast<double>(end - begin) + 0.5);
+    }
+};
+
+BarMap barMap(int64_t begin, int64_t end) {
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    constexpr float kGrabPadding = 2.0f; // ImGui's slider inset
+    const float slider = (max.x - min.x) - kGrabPadding * 2.0f;
+    const float units = static_cast<float>(end - begin) + 1.0f;
+    const float grab = std::min(std::max(slider / units, ImGui::GetStyle().GrabMinSize), slider);
+    return {min.x + kGrabPadding + grab * 0.5f, slider - grab, begin, end};
+}
+
+// Keeps the bar's view inside the day and no narrower than kMinBarSpan,
+// holding its width where it can.
+void clampView(SdSeekState& s) {
+    const int64_t day = s.dayEnd - s.dayBegin;
+    const int64_t span = std::clamp(s.viewEnd - s.viewBegin, std::min(kMinBarSpan, day), day);
+    const int64_t from = std::clamp(s.viewBegin, s.dayBegin, s.dayEnd - span);
+    s.viewBegin = from;
+    s.viewEnd = from + span;
+}
+
+// Follows the selected day: another day opens whole, and a day that grows while
+// it is shown whole stays whole.
+void syncView(SdSeekState& s, int64_t begin, int64_t end) {
+    if (s.dayBegin != begin) {
+        s.dayBegin = begin;
+        s.dayEnd = end;
+        s.viewBegin = begin;
+        s.viewEnd = end;
+        return;
+    }
+    if (s.dayEnd != end) {
+        const bool whole = s.viewBegin == s.dayBegin && s.viewEnd == s.dayEnd;
+        s.dayEnd = end;
+        if (whole) {
+            s.viewEnd = end;
+        }
+        clampView(s);
+    }
+}
+
+// Moves a zoomed bar with playback when the recording plays on past its edge
+// or a jump lands outside it. Looking elsewhere on a zoomed bar while the
+// recording stays put is left alone.
+void followPlayback(SdSeekState& s, int64_t at, int64_t requested) {
+    const bool jumped = requested != s.lastRequested;
+    const bool wasShown = s.lastAt >= s.viewBegin && s.lastAt <= s.viewEnd;
+    s.lastRequested = requested;
+    s.lastAt = at;
+    if (at <= 0 || (at >= s.viewBegin && at <= s.viewEnd) || !(jumped || wasShown)) {
+        return;
+    }
+    const int64_t span = s.viewEnd - s.viewBegin;
+    s.viewBegin = at - span / 5;
+    s.viewEnd = s.viewBegin + span;
+    clampView(s);
+}
+
+// The wheel over the bar, plain or with Ctrl, zooms it about the pointer, and
+// Shift+wheel or a sideways wheel moves along a zoomed bar; a whole day has
+// nowhere to move to. A right click shows the whole day again.
+void handleBarWheel(SdSeekState& s, const BarMap& map) {
+    if (!ImGui::IsItemHovered()) {
+        return;
+    }
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelX);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+        s.viewBegin = s.dayBegin;
+        s.viewEnd = s.dayEnd;
+        return;
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    const int64_t span = s.viewEnd - s.viewBegin;
+    const float zoom = io.KeyShift ? 0.0f : io.MouseWheel;
+    const float pan = io.MouseWheelH + (io.KeyShift ? io.MouseWheel : 0.0f);
+    if (zoom != 0.0f && map.valid() && span > 0) {
+        const int64_t day = s.dayEnd - s.dayBegin;
+        const int64_t anchor = map.instantAt(io.MousePos.x);
+        const auto wanted = static_cast<int64_t>(static_cast<double>(span) * std::pow(0.75, zoom) + 0.5);
+        const int64_t next = std::clamp(wanted, std::min(kMinBarSpan, day), day);
+        s.viewBegin = anchor - static_cast<int64_t>(static_cast<double>(anchor - s.viewBegin) *
+                                                    static_cast<double>(next) /
+                                                    static_cast<double>(span));
+        s.viewEnd = s.viewBegin + next;
+        clampView(s);
+    }
+    if (pan != 0.0f && span > 0) {
+        const auto step = static_cast<int64_t>(static_cast<double>(span) * 0.15 * pan);
+        s.viewBegin -= step;
+        s.viewEnd -= step;
+        clampView(s);
+    }
+}
+
+// Time labels under the bar, at the widest round step that leaves room for
+// each: a minute when zoomed right in, up to every few hours for a whole day.
+void drawBarTicks(const BarMap& map, LocalClock& clock) {
+    const ImVec2 row = ImGui::GetCursorScreenPos();
+    constexpr float kTick = 3.0f;
+    ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetTextLineHeight() + kTick));
+    if (!map.valid()) {
+        return;
+    }
+    constexpr int64_t kSteps[] = {60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200};
+    const float room = ImGui::CalcTextSize("00:00").x + 16.0f;
+    const double perSecond = map.usable / static_cast<double>(map.end - map.begin);
+    int64_t step = kSteps[std::size(kSteps) - 1];
+    for (const int64_t candidate : kSteps) {
+        if (static_cast<double>(candidate) * perSecond >= room) {
+            step = candidate;
+            break;
+        }
+    }
+    const int64_t offset = clock.toLocal(map.begin) - map.begin;
+    const float right = map.left + map.usable;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 color = ImGui::GetColorU32(theme::kMuted);
+    for (int64_t local = ceilTo(map.begin + offset, step); local - offset <= map.end; local += step) {
+        const float x = map.xAt(local - offset);
+        draw->AddLine(ImVec2(x, row.y), ImVec2(x, row.y + kTick), color);
+        const std::string text = formatLocal(local, "hm");
+        const float width = ImGui::CalcTextSize(text.c_str()).x;
+        const float at = std::clamp(x - width * 0.5f, map.left - width * 0.5f, right - width * 0.5f);
+        draw->AddText(ImVec2(at, row.y + kTick), color, text.c_str());
+    }
 }
 
 bool dayRange(const Browser& state, int64_t& begin, int64_t& end) {
@@ -841,31 +1010,23 @@ bool jumpToEventRun(App& app, int direction) {
     return true;
 }
 
-// Marks each detection on the day's slider, drawn just after it, in the kind's
-// colour. The positions follow ImGui's own mapping of value to grab position.
-void drawEventMarks(App& app, int64_t begin, int64_t end) {
-    if (end <= begin) {
+// Marks each detection the bar shows, drawn just after the slider, in the
+// kind's colour.
+void drawEventMarks(App& app, const BarMap& map) {
+    if (!map.valid()) {
         return;
     }
-    const std::vector<SdEvent> marks = app.sdPlayer().events(begin, end);
+    const std::vector<SdEvent> marks = app.sdPlayer().events(map.begin, map.end);
     if (marks.empty()) {
         return;
     }
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 max = ImGui::GetItemRectMax();
-    constexpr float kGrabPadding = 2.0f; // ImGui's slider inset
-    const float grab = ImGui::GetStyle().GrabMinSize;
-    const float usable = (max.x - min.x) - kGrabPadding * 2.0f - grab;
-    if (usable <= 0.0f) {
-        return;
-    }
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const float top = min.y + (max.y - min.y) * 0.55f;
     const float bottom = max.y - 2.0f;
-    const double range = static_cast<double>(end - begin);
     for (const SdEvent& mark : marks) {
-        const float x = min.x + kGrabPadding + grab * 0.5f +
-                        static_cast<float>(static_cast<double>(mark.at - begin) / range) * usable;
+        const float x = map.xAt(mark.at);
         draw->AddRectFilled(ImVec2(x - 1.0f, top), ImVec2(x + 1.0f, bottom),
                             ImGui::GetColorU32(kindLabel(mark.kind, true).color));
     }
@@ -1087,11 +1248,25 @@ void drawSeekBar(App& app) {
             ImGui::SameLine();
         }
 
-        int64_t position = haveRange ? std::clamp(shown, begin, end) : 0;
+        // The part of the day on the bar, which the wheel narrows.
+        int64_t viewBegin = begin;
+        int64_t viewEnd = end;
+        if (haveRange) {
+            syncView(seeking, begin, end);
+            if (!seeking.dragging &&
+                (status.state == SdState::Playing || status.state == SdState::Paused)) {
+                followPlayback(seeking, status.position > 0 ? status.position : status.requested,
+                               status.requested);
+            }
+            viewBegin = seeking.viewBegin;
+            viewEnd = seeking.viewEnd;
+        }
+
+        int64_t position = haveRange ? std::clamp(shown, viewBegin, viewEnd) : 0;
         ImGui::SetNextItemWidth(-1.0f);
         if (haveRange &&
-            ImGui::SliderScalar("##sd-position", ImGuiDataType_S64, &position, &begin, &end, "",
-                                ImGuiSliderFlags_NoInput)) {
+            ImGui::SliderScalar("##sd-position", ImGuiDataType_S64, &position, &viewBegin, &viewEnd,
+                                "", ImGuiSliderFlags_NoInput)) {
             seeking.dragging = true;
             seeking.preview = position;
         }
@@ -1101,14 +1276,20 @@ void drawSeekBar(App& app) {
             revealInstant(state, position);
         }
         if (haveRange) {
-            drawEventMarks(app, begin, end);
+            const BarMap map = barMap(viewBegin, viewEnd);
+            handleBarWheel(seeking, map);
+            drawEventMarks(app, map);
+            ImGui::SetItemTooltip(
+                "%s\n%s",
+                app.sdPlayer().seeksInClip()
+                    ? i18n::tr("Plays from this moment. Left and Right skip a clip; "
+                               "Shift+Left and Shift+Right step 10 seconds.")
+                    : i18n::tr("The camera plays from the start of the clip covering this "
+                               "moment. Left and Right skip a clip."),
+                i18n::tr("The wheel or Ctrl+wheel zooms the bar; once zoomed in, "
+                         "Shift+wheel moves along it. Right-click shows the whole day."));
+            drawBarTicks(map, clock);
         }
-        ImGui::SetItemTooltip(
-            "%s", app.sdPlayer().seeksInClip()
-                      ? i18n::tr("Plays from this moment. Left and Right skip a clip; "
-                                 "Shift+Left and Shift+Right step 10 seconds.")
-                      : i18n::tr("The camera plays from the start of the clip covering this "
-                                 "moment. Left and Right skip a clip."));
         ImGui::EndDisabled();
     }
     ImGui::EndChild();
@@ -1211,12 +1392,13 @@ void drawSdCardView(App& app) {
     ImGui::Spacing();
 
     // Room for the seek bar below: its two rows (Go to, then the day's slider),
-    // the padding and border around them, and the gap above. Measured from the
-    // style rather than fixed, so a larger font or UI scale does not push the
-    // slider off the bottom of the window.
+    // the time labels under the slider, the padding and border around them, and
+    // the gap above. Measured from the style rather than fixed, so a larger
+    // font or UI scale does not push the slider off the bottom of the window.
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float seekReserve = 2.0f * ImGui::GetFrameHeight() + 2.0f * style.ItemSpacing.y +
-                              2.0f * kSeekPadding.y + 2.0f * style.ChildBorderSize;
+    const float seekReserve = 2.0f * ImGui::GetFrameHeight() + 3.0f * style.ItemSpacing.y +
+                              ImGui::GetTextLineHeight() + 3.0f + 2.0f * kSeekPadding.y +
+                              2.0f * style.ChildBorderSize;
     const float height = std::max(80.0f, ImGui::GetContentRegionAvail().y - seekReserve);
 
     const int64_t chosen = drawBrowser(app, height);
