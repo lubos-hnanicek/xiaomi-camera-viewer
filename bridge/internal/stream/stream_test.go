@@ -73,6 +73,40 @@ var (
 	capturedSecondaryTag = lensTag(capturedSecondaryFlags)
 )
 
+func TestSharedRouterHoldsAPausedLensAndKeepsTheOther(t *testing.T) {
+	physical := &sharedPhysical{}
+	newSession := func() *Session {
+		return &Session{
+			shared:    physical,
+			wantAudio: true,
+			frames:    make(chan *Frame, 4),
+			done:      make(chan struct{}),
+		}
+	}
+	playing, live := newSession(), newSession()
+	physical.sessions = map[*Session]int{playing: 0, live: 1}
+
+	if err := playing.PausePlayback(); err != nil {
+		t.Fatalf("pausing a lens on a shared connection: %v", err)
+	}
+	physical.deliverLocked(&Frame{Kind: KindVideo}, 0)
+	physical.deliverLocked(&Frame{Kind: KindVideo}, 1)
+	physical.deliverLocked(&Frame{Kind: KindAudio}, -1)
+	if got := len(playing.frames); got != 0 {
+		t.Fatalf("paused lens got %d frames, want none", got)
+	}
+	if got := len(live.frames); got != 2 {
+		t.Fatalf("other lens got %d frames, want its picture and the sound", got)
+	}
+
+	// Asking for playback again is what lets frames through once more.
+	playing.setPaused(false)
+	physical.deliverLocked(&Frame{Kind: KindVideo}, 0)
+	if got := len(playing.frames); got != 1 {
+		t.Fatalf("resumed lens got %d frames, want 1", got)
+	}
+}
+
 func TestSharedRouterSeparatesCapturedCW500Lenses(t *testing.T) {
 	physical := &sharedPhysical{
 		initial:    0,

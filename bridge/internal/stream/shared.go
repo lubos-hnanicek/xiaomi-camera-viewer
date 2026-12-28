@@ -394,19 +394,11 @@ func (p *sharedPhysical) reader() {
 		if frame.Kind == KindAudio {
 			p.recordHeader(packet.Header, -1)
 			p.audioSeen = true
-			for session := range p.sessions {
-				if session.wantAudio {
-					session.enqueue(frame)
-				}
-			}
+			p.deliverLocked(frame, -1)
 		} else {
 			lane := p.laneForLocked(packet.LensTag())
 			p.recordHeader(packet.Header, lane)
-			for session, sessionLane := range p.sessions {
-				if sessionLane == lane {
-					session.enqueue(frame)
-				}
-			}
+			p.deliverLocked(frame, lane)
 		}
 
 		if p.wantAudio && !p.audioSeen && !p.audioAsked &&
@@ -446,6 +438,27 @@ func (p *sharedPhysical) commandReader() {
 			}
 		}
 		p.mu.Unlock()
+	}
+}
+
+// deliverLocked hands a frame to the sessions that want it: sound to every
+// session that asked for sound, a picture to the sessions on its lane. A
+// session holding a paused recording gets neither, so its last picture stays
+// on screen while the connection goes on carrying the other lens.
+func (p *sharedPhysical) deliverLocked(frame *Frame, lane int) {
+	for session, sessionLane := range p.sessions {
+		if session.holding() {
+			continue
+		}
+		if frame.Kind == KindAudio {
+			if session.wantAudio {
+				session.enqueue(frame)
+			}
+			continue
+		}
+		if sessionLane == lane {
+			session.enqueue(frame)
+		}
 	}
 }
 

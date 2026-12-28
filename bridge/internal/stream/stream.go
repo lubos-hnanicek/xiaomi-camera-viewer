@@ -888,9 +888,15 @@ func (s *Session) StopPlayback(resumeLive bool) error {
 // playback with the last picture on screen. Playing again is a new request
 // from the moment that was showing -- the camera has no resume of its own --
 // which needs a camera that can start inside a clip.
+//
+// A lens on a shared connection cannot have the media stopped: the same
+// connection carries the other lens's live picture. The camera plays on and
+// the connection drops this session's frames until playback is asked for
+// again, which shows the same thing.
 func (s *Session) PausePlayback() error {
 	if s.shared != nil {
-		return fmt.Errorf("stream: pausing is not supported on a shared session")
+		s.setPaused(true)
+		return nil
 	}
 	s.setPaused(true)
 	if err := s.client.StopMedia(); err != nil {
@@ -900,6 +906,13 @@ func (s *Session) PausePlayback() error {
 		_ = s.client.StopAudio()
 	}
 	return nil
+}
+
+// holding reports whether a paused recording is being held on this session.
+func (s *Session) holding() bool {
+	s.pauseMu.Lock()
+	defer s.pauseMu.Unlock()
+	return s.paused
 }
 
 func (s *Session) setPaused(paused bool) {
