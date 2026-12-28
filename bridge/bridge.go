@@ -100,6 +100,16 @@ func writeResponse(payload []byte, out *C.char, capacity C.int) C.int {
 	return C.int(n)
 }
 
+// responseRoom is how much of a response the caller's buffer takes: none
+// without a buffer. A response that does not fit is kept for the retry; see
+// hold.go.
+func responseRoom(out *C.char, capacity C.int) int {
+	if out == nil {
+		return 0
+	}
+	return int(capacity)
+}
+
 var versionString = C.CString(Version)
 
 //export xmb_version
@@ -112,7 +122,10 @@ func xmb_call(method *C.char, request *C.char, out *C.char, capacity C.int) C.in
 	if method == nil {
 		return C.XMB_ERR_INVALID_ARG
 	}
-	return writeResponse(handleCall(goString(method), goBytes(request)), out, capacity)
+	name, body := goString(method), goBytes(request)
+	payload := held.respond(callKey(0, name, body), responseRoom(out, capacity),
+		func() []byte { return handleCall(name, body) })
+	return writeResponse(payload, out, capacity)
 }
 
 //export xmb_stream_open
@@ -171,7 +184,10 @@ func xmb_stream_command(handle unsafe.Pointer, request *C.char, out *C.char, cap
 	if session == nil {
 		return C.XMB_ERR_INVALID_HANDLE
 	}
-	return writeResponse(handleStreamCommand(session, goBytes(request)), out, capacity)
+	body := goBytes(request)
+	payload := held.respond(callKey(uintptr(handle), "stream.command", body),
+		responseRoom(out, capacity), func() []byte { return handleStreamCommand(session, body) })
+	return writeResponse(payload, out, capacity)
 }
 
 //export xmb_stream_close

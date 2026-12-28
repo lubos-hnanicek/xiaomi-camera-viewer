@@ -115,7 +115,9 @@ Json Bridge::invokeJson(Invoke&& invoke) {
     }
 
     // The bridge reports the size it needed; if that overflowed our guess, the
-    // buffer holds nothing yet and the call has to be repeated.
+    // buffer holds nothing yet and the call has to be repeated. The bridge kept
+    // the response and hands those same bytes to the repeat, so the call itself
+    // runs once (bridge/hold.go).
     if (needed > static_cast<int>(buffer.size())) {
         buffer.resize(static_cast<size_t>(needed));
         needed = invoke(buffer.data(), static_cast<int>(buffer.size()));
