@@ -121,6 +121,31 @@ void letterbox(float boxWidth, float boxHeight, float contentWidth, float conten
     offset = ImVec2((boxWidth - size.x) * 0.5f, (boxHeight - size.y) * 0.5f);
 }
 
+// Covers the video area of a paused tile with a note and a button. Drawn
+// before the tile's click target, so the button and not the target takes the
+// click. Returns whether the button was pressed.
+bool drawTileNotice(const CameraStream& stream, const char* note, const char* action,
+                    ImVec2 origin, ImVec2 size) {
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    if (stream.texture.ready()) {
+        // The last picture stays behind, dimmed, so it is not taken for live.
+        draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y),
+                            IM_COL32(0, 0, 0, 160));
+    }
+
+    const ImVec2 noteSize = ImGui::CalcTextSize(note);
+    const ImVec2 buttonSize(ImGui::CalcTextSize(action).x + 24.0f, ImGui::GetFrameHeight());
+    constexpr float kGap = 8.0f;
+    const float top = origin.y + (size.y - noteSize.y - kGap - buttonSize.y) * 0.5f;
+
+    draw->AddText(ImVec2(origin.x + (size.x - noteSize.x) * 0.5f, top),
+                  ImGui::ColorConvertFloat4ToU32(theme::kMuted), note);
+
+    ImGui::SetCursorScreenPos(
+        ImVec2(origin.x + (size.x - buttonSize.x) * 0.5f, top + noteSize.y + kGap));
+    return ImGui::Button(std::format("{}##notice", action).c_str(), buttonSize);
+}
+
 void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool focused) {
     ImGui::PushID(static_cast<int>(index));
     const bool reorderEnabled = ImGui::GetIO().KeyAlt;
@@ -205,13 +230,18 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
             ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
-        } else {
+        } else if (!stream.paused) {
             const char* note = !stream.config.enabled ? "Disabled"
                                : status.state == StreamState::Failed
                                    ? "Not connected"
                                    : "Connecting...";
             ImGui::Dummy(ImVec2(available.x, 0));
             ui::centeredNote(note, available.x, videoHeight);
+        }
+
+        if (stream.paused && stream.config.enabled &&
+            drawTileNotice(stream, "Paused", "Play", tileOrigin, ImVec2(available.x, videoHeight))) {
+            app.resumeStream(stream);
         }
 
         // The whole video area is a click target for focusing this tile, and a
@@ -242,13 +272,24 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         ImGui::SetCursorScreenPos(ImVec2(tileOrigin.x + 8.0f, tileOrigin.y + videoHeight + 4.0f));
         ImGui::BeginGroup();
         ui::statusBadge(stream.config.label().c_str(), static_cast<int>(status.state));
+        // Pausing one camera is offered where the pointer already is, and only
+        // there, so a grid of tiles is not lined with buttons nobody is using.
+        if (stream.config.enabled && !stream.paused &&
+            ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
+                                   ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+            ImGui::SameLine(0.0f, 10.0f);
+            if (ImGui::SmallButton("Pause")) {
+                app.pauseStream(stream);
+            }
+            ImGui::SetItemTooltip("Stop this camera's stream and keep its last picture");
+        }
         ImGui::EndGroup();
 
         std::string detail;
         if (status.state == StreamState::Streaming && status.width > 0) {
             detail = std::format("{}x{}  {}", status.width, status.height,
                                  ui::humanBytes(status.bytesReceived));
-        } else {
+        } else if (!stream.paused) {
             detail = status.message;
         }
 
@@ -308,7 +349,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         // grid or leave ambiguity about which camera it would act on. Every
         // camera gets one: a lens with no motor behind it still has an alarm, a
         // light and a recording to start, and the pad leaves out the arrows.
-        if (focused && stream.texture.ready() && app.showCameraControls()) {
+        if (focused && stream.texture.ready() && app.showCameraControls() && !stream.paused) {
             drawPtzOverlay(app, stream, tileOrigin.x, tileOrigin.y, available.x, videoHeight);
         }
     }
@@ -477,6 +518,14 @@ void drawToolbar(App& app) {
             ImGui::TextColored(theme::kFailed, "Recording stopped");
             ImGui::SetItemTooltip("%s", global.error.c_str());
         }
+
+        ImGui::SameLine();
+        const bool playing = app.anyStreamPlaying();
+        if (ImGui::Button(playing ? "Pause all" : "Play all")) {
+            app.togglePauseAll();
+        }
+        ImGui::SetItemTooltip(playing ? "Stop every camera's stream and keep the last pictures"
+                                      : "Play every paused camera again");
 
         ImGui::SameLine();
         if (ImGui::Button("Reconnect all")) {
