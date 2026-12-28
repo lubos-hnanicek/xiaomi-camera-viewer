@@ -534,7 +534,8 @@ func streamOpenResponse(s *stream.Session, vendor, host string, shared bool) []b
 
 func isDualLensModel(model string) bool {
 	model = strings.ToLower(model)
-	return strings.Contains(model, ".hlmax") ||
+	return model == "chuangmi.camera.075ae1" ||
+		strings.Contains(model, ".hlmax") ||
 		strings.Contains(model, "500dh") ||
 		strings.Contains(model, "cw500") ||
 		strings.Contains(model, "cw501d") ||

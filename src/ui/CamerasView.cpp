@@ -734,7 +734,9 @@ void drawDiscoveredDevices(App& app) {
 
         ImGui::TableSetColumnIndex(3);
 
-        const bool dual = isDualLens(device.model);
+        // CW100 has two live lenses; this does not imply support for the
+        // default dual-camera MIoT settings or storage channel mapping.
+        const bool dual = isDualLens(device.model) || device.model == "chuangmi.camera.075ae1";
         const bool primaryAdded = app.config().findCamera(device.did, "") != nullptr;
 
         if (dual) {

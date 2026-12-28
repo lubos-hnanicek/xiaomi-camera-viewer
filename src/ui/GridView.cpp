@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <unordered_map>
+
+#include "ui/CwPanorama.h"
 
 #include "app/App.h"
 #include "app/Theme.h"
@@ -121,7 +124,114 @@ void letterbox(float boxWidth, float boxHeight, float contentWidth, float conten
     offset = ImVec2((boxWidth - size.x) * 0.5f, (boxHeight - size.y) * 0.5f);
 }
 
-void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool focused) {
+// Local display preference only; never part of cloud or stream requests.
+std::wstring panoramaSection(const CameraConfig& camera) {
+    std::wstring section = L"CW100-";
+    for (unsigned char byte : camera.did) {
+        section += std::format(L"{:02x}", byte);
+    }
+    return section;
+}
+
+const std::filesystem::path& panoramaFile() {
+    static const auto file = AppConfig::directory() / L"cw100-view.ini";
+    return file;
+}
+
+panorama::Settings& panoramaSettings(const CameraConfig& camera) {
+    static std::unordered_map<std::string, panorama::Settings> all;
+    auto [it, fresh] = all.try_emplace(camera.did);
+    auto& settings = it->second;
+    if (fresh) {
+        const auto section = panoramaSection(camera);
+        const auto read = [&](const wchar_t* key, int fallback, int low, int high) {
+            return std::clamp(static_cast<int>(GetPrivateProfileIntW(
+                                  section.c_str(), key, fallback, panoramaFile().c_str())), low, high);
+        };
+        settings.enabled = read(L"enabled", 0, 0, 1) != 0;
+        settings.overlap = read(L"overlap", 50, 0, 300);
+        settings.shift = read(L"offset", 150, 0, 300) - 150;
+        settings.blend = read(L"blend", 12, 0, 60);
+    }
+    return settings;
+}
+
+void savePanorama(const CameraConfig& camera, const panorama::Settings& settings) {
+    std::error_code error;
+    std::filesystem::create_directories(panoramaFile().parent_path(), error);
+    const auto section = panoramaSection(camera);
+    const auto write = [&](const wchar_t* key, int value) {
+        WritePrivateProfileStringW(section.c_str(), key, std::to_wstring(value).c_str(),
+                                   panoramaFile().c_str());
+    };
+    write(L"enabled", settings.enabled);
+    write(L"overlap", settings.overlap);
+    write(L"offset", settings.shift + 150);
+    write(L"blend", settings.blend);
+}
+
+int panoramaPeer(const std::vector<std::unique_ptr<CameraStream>>& streams, size_t index) {
+    const auto& camera = streams[index]->config;
+    if (!panorama::supported(camera) || !camera.enabled) {
+        return -1;
+    }
+    for (size_t i = 0; i < streams.size(); ++i) {
+        const auto& other = streams[i]->config;
+        if (panorama::pair(camera, other) || panorama::pair(other, camera)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void drawPanoramaControls(const CameraConfig& camera) {
+    auto& settings = panoramaSettings(camera);
+    ImGui::PushID(camera.did.c_str());
+    if (ImGui::Checkbox("Panorama", &settings.enabled)) {
+        savePanorama(camera, settings);
+    }
+    ImGui::SetItemTooltip("Combine the CW100 lenses for display. Recording and controls still use "
+                          "the original streams (controls target lens 1); turn this off to select lens 2 separately.");
+    if (settings.enabled) {
+        ImGui::SameLine();
+        if (ImGui::Button("Align")) {
+            ImGui::OpenPopup("##cw-align");
+        }
+        if (ImGui::BeginPopup("##cw-align")) {
+            const auto slider = [](const char* label, int& value, float low, float high) {
+                float percent = value * 0.1f;
+                ImGui::SetNextItemWidth(225.0f);
+                if (ImGui::SliderFloat(label, &percent, low, high, "%.1f%%",
+                                       ImGuiSliderFlags_AlwaysClamp)) {
+                    value = static_cast<int>(std::lround(percent * 10.0f));
+                }
+                return ImGui::IsItemDeactivatedAfterEdit();
+            };
+            bool edited = slider("Overlap", settings.overlap, 0.0f, 30.0f);
+            edited |= slider("Right height", settings.shift, -15.0f, 15.0f);
+            edited |= slider("Blend", settings.blend, 0.0f, 6.0f);
+            if (ImGui::Button("Reset")) {
+                settings = panorama::Settings{};
+                settings.enabled = true;
+                edited = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Done")) {
+                edited = true;
+                ImGui::CloseCurrentPopup();
+            }
+            if (edited) {
+                savePanorama(camera, settings);
+            }
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::PopID();
+}
+
+bool drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool focused,
+              CameraStream* peer = nullptr) {
+    bool reordered = false;
     ImGui::PushID(static_cast<int>(index));
     const bool reorderEnabled = ImGui::GetIO().KeyAlt;
 
@@ -143,15 +253,34 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         const StreamWorker::Status status =
             stream.worker ? stream.worker->status() : StreamWorker::Status{};
 
+        if (peer && peer->worker) {
+            peer->worker->present(app.gpu(), peer->texture);
+        }
+        const auto peerStatus = peer && peer->worker
+                                    ? peer->worker->status() : StreamWorker::Status{};
+        const bool leftReady = stream.texture.ready() && status.state == StreamState::Streaming;
+        const bool rightReady = peer && peer->texture.ready() &&
+                                peerStatus.state == StreamState::Streaming;
+        const bool panoramaReady = leftReady && rightReady;
+        // A missing lens must not blank the other live picture. Its label makes
+        // the partial view explicit, and the original controls still target L1.
+        auto& shown = peer && !leftReady && rightReady ? *peer : stream;
+
         constexpr float kFooterHeight = 26.0f;
         const float videoHeight = std::max(available.y - kFooterHeight, 1.0f);
         bool zoomActive = false;
 
-        if (stream.texture.ready()) {
+        if (peer ? (leftReady || rightReady) : stream.texture.ready()) {
             ImVec2 drawSize;
             ImVec2 offset;
-            letterbox(available.x, videoHeight, static_cast<float>(stream.texture.width()),
-                      static_cast<float>(stream.texture.height()), drawSize, offset);
+            float contentWidth = static_cast<float>(shown.texture.width());
+            float contentHeight = static_cast<float>(shown.texture.height());
+            if (panoramaReady) {
+                const auto& settings = panoramaSettings(stream.config);
+                contentWidth *= settings.width();
+                contentHeight *= settings.height();
+            }
+            letterbox(available.x, videoHeight, contentWidth, contentHeight, drawSize, offset);
 
             const ImVec2 imageOrigin(tileOrigin.x + offset.x, tileOrigin.y + offset.y);
             const ImVec2 imageEnd(imageOrigin.x + drawSize.x, imageOrigin.y + drawSize.y);
@@ -203,10 +332,17 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             ImGui::SetCursorScreenPos(imageOrigin);
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
-            ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
+            if (panoramaReady) {
+                panorama::compose(drawList, reinterpret_cast<ImTextureID>(stream.texture.view()),
+                                  reinterpret_cast<ImTextureID>(peer->texture.view()),
+                                  imageOrigin, drawSize, panoramaSettings(stream.config), uv0, uv1);
+            } else {
+                ImGui::Image(reinterpret_cast<ImTextureID>(shown.texture.view()), drawSize, uv0, uv1);
+            }
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
         } else {
-            const char* note = !stream.config.enabled ? "Disabled"
+            const char* note = peer ? "Panorama: waiting for both lenses"
+                               : !stream.config.enabled ? "Disabled"
                                : status.state == StreamState::Failed
                                    ? "Not connected"
                                    : "Connecting...";
@@ -241,7 +377,17 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         // Footer: name on the left, live state and resolution on the right.
         ImGui::SetCursorScreenPos(ImVec2(tileOrigin.x + 8.0f, tileOrigin.y + videoHeight + 4.0f));
         ImGui::BeginGroup();
-        ui::statusBadge(stream.config.label().c_str(), static_cast<int>(status.state));
+        std::string label = stream.config.label();
+        if (peer) {
+            label += panoramaReady ? " - Panorama"
+                     : leftReady ? " - L1 only" : rightReady ? " - L2 only" : " - Panorama";
+        }
+        const auto displayState = peer && !panoramaReady
+                                      ? (status.state == StreamState::Failed ||
+                                         peerStatus.state == StreamState::Failed
+                                             ? StreamState::Failed : StreamState::Connecting)
+                                      : status.state;
+        ui::statusBadge(label.c_str(), static_cast<int>(displayState));
         ImGui::EndGroup();
 
         std::string detail;
@@ -250,6 +396,12 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
                                  ui::humanBytes(status.bytesReceived));
         } else {
             detail = status.message;
+        }
+
+        if (peer) {
+            detail = panoramaReady ? ui::humanBytes(status.bytesReceived + peerStatus.bytesReceived)
+                                   : leftReady ? "L2 unavailable" : rightReady ? "L1 unavailable"
+                                                                                : "Lenses unavailable";
         }
 
         // A recording has to be visible on a tile nobody is looking at, because
@@ -272,21 +424,30 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             recording = recording.empty() ? all : std::format("{}  {}", recording, all);
         }
 
-        const char* audible = status.audible ? "AUDIO" : "";
+        if (peer && (peerStatus.recording || app.globallyRecording(*peer))) {
+            if (!recording.empty()) {
+                recording += "  ";
+            }
+            recording += !peerStatus.recording &&
+                                 app.globalRecordingStatus().state == GlobalRecorder::State::Preparing
+                             ? "L2 STARTING" : "L2 REC";
+        }
+        const bool listening = status.audible || (peer && peerStatus.audible);
+        const char* audible = listening ? "AUDIO" : "";
 
-        if (!detail.empty() || !recording.empty() || status.audible) {
+        if (!detail.empty() || !recording.empty() || listening) {
             constexpr float kGap = 10.0f;
             const float detailWidth = detail.empty() ? 0.0f : ImGui::CalcTextSize(detail.c_str()).x;
             const float recordingWidth =
                 recording.empty() ? 0.0f : ImGui::CalcTextSize(recording.c_str()).x + kGap;
             const float audibleWidth =
-                status.audible ? ImGui::CalcTextSize(audible).x + kGap : 0.0f;
+                listening ? ImGui::CalcTextSize(audible).x + kGap : 0.0f;
 
             ImGui::SetCursorScreenPos(ImVec2(tileOrigin.x + available.x - detailWidth -
                                                  recordingWidth - audibleWidth - 8.0f,
                                              tileOrigin.y + videoHeight + 4.0f));
 
-            if (status.audible) {
+            if (listening) {
                 ImGui::TextColored(theme::kAccent, "%s", audible);
                 ImGui::SetItemTooltip("This is the camera you are hearing");
                 if (!recording.empty() || !detail.empty()) {
@@ -320,6 +481,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             const int sourceIndex = *static_cast<const int*>(payload->Data);
             if (sourceIndex >= 0) {
                 app.moveCamera(static_cast<size_t>(sourceIndex), index);
+                reordered = static_cast<size_t>(sourceIndex) != index;
             }
         }
         ImGui::EndDragDropTarget();
@@ -331,6 +493,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar();
     ImGui::PopID();
+    return reordered;
 }
 
 // Keys the grid answers to.
@@ -340,7 +503,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
 // drawn, and selecting a camera nobody can see would leave the pad pointing at
 // nothing. In the focused view every camera is reachable, because the selected
 // one is the one being shown.
-void handleKeys(App& app, size_t reachable) {
+void handleKeys(App& app, const std::vector<size_t>& tiles, size_t reachable) {
     ImGuiIO& io = ImGui::GetIO();
 
     // A field collecting keystrokes, or an open dropdown, is a better claim on
@@ -372,13 +535,18 @@ void handleKeys(App& app, size_t reachable) {
     // around. Nothing to move to is not worth acting on.
     if (ImGui::IsKeyPressed(ImGuiKey_Tab) && reachable > 1) {
         const int count = static_cast<int>(reachable);
-        int next = selected + (io.KeyShift ? -1 : 1);
+        const auto current = std::find(tiles.begin(), tiles.begin() + reachable,
+                                       static_cast<size_t>(selected));
+        const int position = current == tiles.begin() + reachable
+                                 ? (io.KeyShift ? count : -1)
+                                 : static_cast<int>(current - tiles.begin());
+        int next = position + (io.KeyShift ? -1 : 1);
         if (next < 0) {
             next = count - 1;
         } else if (next >= count) {
             next = 0;
         }
-        app.setSelected(next);
+        app.setSelected(static_cast<int>(tiles[static_cast<size_t>(next)]));
     }
 
     // The arrow keys point the selected camera, the same hold-to-move way the
@@ -492,6 +660,13 @@ void drawToolbar(App& app) {
         if (ImGui::Button("Camera settings")) {
             app.setScreen(Screen::Settings);
         }
+
+        const int selected = app.selected();
+        if (selected >= 0 && selected < static_cast<int>(app.streams().size()) &&
+            panoramaPeer(app.streams(), static_cast<size_t>(selected)) >= 0) {
+            ImGui::SameLine();
+            drawPanoramaControls(app.streams()[static_cast<size_t>(selected)]->config);
+        }
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
@@ -533,25 +708,47 @@ void drawGridView(App& app) {
         app.setSelected(0);
     }
 
+    // The pair is one display tile, but both workers remain separate
+    // recording participants. Only combine enabled, matching CW100 lenses.
+    std::vector<size_t> tiles;
+    std::vector<int> peers(streams.size(), -1);
+    for (size_t i = 0; i < streams.size(); ++i) {
+        const auto& camera = streams[i]->config;
+        const int peer = panoramaPeer(streams, i);
+        if (peer >= 0 && panoramaSettings(camera).enabled) {
+            if (!panorama::primary(camera)) {
+                if (app.selected() == static_cast<int>(i)) {
+                    app.setSelected(peer);
+                }
+                continue;
+            }
+            peers[i] = peer;
+        }
+        tiles.push_back(i);
+    }
+
     int columns = 1;
     int rows = 1;
-    gridDimensions(app.config().layout, streams.size(), columns, rows);
+    gridDimensions(app.config().layout, tiles.size(), columns, rows);
 
     // With a fixed layout the grid may not hold everything; paging would be
     // overkill, so extra cameras simply fall outside the chosen layout and the
     // user picks a larger one.
-    const size_t visible = std::min(streams.size(), static_cast<size_t>(columns) * rows);
+    const size_t visible = std::min(tiles.size(), static_cast<size_t>(columns) * rows);
 
     // Before anything is drawn, so a camera picked with Tab is the one this frame
     // highlights rather than the next one.
-    handleKeys(app, app.fullscreenTile() ? streams.size() : visible);
+    handleKeys(app, tiles, app.fullscreenTile() ? tiles.size() : visible);
 
     const int selected = app.selected();
     const ImVec2 available = ImGui::GetContentRegionAvail();
 
+    const auto peerOf = [&](size_t i) -> CameraStream* {
+        return peers[i] < 0 ? nullptr : streams[static_cast<size_t>(peers[i])].get();
+    };
     if (app.fullscreenTile()) {
-        drawTile(app, static_cast<size_t>(selected), *streams[static_cast<size_t>(selected)],
-                 available, true);
+        const auto i = static_cast<size_t>(selected);
+        drawTile(app, i, *streams[i], available, true, peerOf(i));
         ImGui::EndChild();
         ImGui::PopStyleVar();
         return;
@@ -565,13 +762,18 @@ void drawGridView(App& app) {
         if (i % static_cast<size_t>(columns) != 0) {
             ImGui::SameLine();
         }
-        drawTile(app, i, *streams[i], ImVec2(tileWidth, tileHeight),
-                 static_cast<int>(i) == selected);
+        const size_t index = tiles[i];
+        if (drawTile(app, index, *streams[index], ImVec2(tileWidth, tileHeight),
+                     static_cast<int>(index) == selected, peerOf(index))) {
+            // Moving a camera changes stream indices. Rebuild the paired grid
+            // next frame before drawing any more tiles.
+            break;
+        }
     }
 
-    if (visible < streams.size()) {
-        ImGui::TextColored(theme::kPending, "%zu more camera(s) do not fit this layout.",
-                           streams.size() - visible);
+    if (visible < tiles.size()) {
+        ImGui::TextColored(theme::kPending, "%zu more tile(s) do not fit this layout.",
+                           tiles.size() - visible);
     }
 
     ImGui::EndChild();

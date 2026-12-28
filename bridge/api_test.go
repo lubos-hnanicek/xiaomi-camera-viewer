@@ -89,6 +89,8 @@ func TestIsDualLensModel(t *testing.T) {
 		want  bool
 	}{
 		{"isa.camera.500dh", true},
+		{"chuangmi.camera.075ae1", true},
+		{"chuangmi.camera.075ae0", false},
 		{"isa.camera.cw501d", true},
 		{"isa.camera.hlmax", true},
 		{"mxiang.camera.c500os", true},

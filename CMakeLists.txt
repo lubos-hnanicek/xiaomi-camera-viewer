@@ -389,6 +389,14 @@ if(BUILD_TESTING)
     endforeach()
     add_test(NAME raw_video_capture COMMAND raw_video_capture_tests)
 
+    add_executable(cw100_panorama_tests tests/CwPanoramaTests.cpp)
+    target_include_directories(cw100_panorama_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(cw100_panorama_tests PRIVATE imgui)
+    if(MSVC)
+        target_compile_options(cw100_panorama_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME cw100_panorama COMMAND cw100_panorama_tests)
+
     # Config.cpp brings its own dependencies rather than the whole app: the
     # channel mapping under test is model knowledge, and worth pinning because
     # asking for the wrong channel fails silently.
