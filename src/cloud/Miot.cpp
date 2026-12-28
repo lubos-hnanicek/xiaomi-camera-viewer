@@ -747,7 +747,12 @@ bool MiotClient::write(const MiotProperty& property, const Json& value, std::str
             }
             lastValue = current->value;
             valuePresent = true;
-            if (lastValue == value) {
+            // A camera that reports a boolean as 0 or 1 has still taken a
+            // written true or false.
+            const bool matches = property.type == MiotType::Bool
+                                     ? miotTruthy(lastValue) == miotTruthy(value)
+                                     : lastValue == value;
+            if (matches) {
                 XV_INFO("set {} on {}", property.key, did_);
                 error.clear();
                 return true;

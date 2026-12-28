@@ -24,6 +24,11 @@ void drawGridView(App& app);
 // Pan/tilt pad and presets, drawn over the focused tile.
 void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float width, float height);
 
+// Whether the camera reports being switched off, which also asks for its
+// settings the first time. The pad is drawn over such a camera although it
+// sends no picture, so it can be switched back on.
+bool cameraSwitchedOff(App& app, CameraStream& stream);
+
 // Camera settings, driven by the MIoT property table.
 void drawSettingsView(App& app);
 
