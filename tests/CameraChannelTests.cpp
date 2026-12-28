@@ -107,7 +107,7 @@ int main() {
         const xv::SdPlaybackQuirks ec6 = xv::sdPlaybackQuirks("chuangmi.camera.068ac1");
         assert(ec6.transport == "tcp");
         assert(!ec6.autoSwitchToLive && ec6.seeksInClip && ec6.fastSpeeds);
-        assert(!ec6.resumeLiveOnStop && !ec6.eventKinds);
+        assert(!ec6.resumeLiveOnStop && !ec6.eventKinds && ec6.cloudEvents);
     }
 
     assert(isC500("mxiang.camera.c500en"));

@@ -704,8 +704,16 @@ resolution, the settings and SD playback on a camera (issue #19).
 
 The fixed lens is offered as **Add lens 2**, the way the CW500's second lens is:
 both tiles share one session, the plugin's `videoquality2` asks for the fixed
-lens's picture, and its SD playback downloads each clip from channel 10. That
-part has not been tested on a camera yet.
+lens's picture, and its SD playback downloads each clip from channel 10. The
+same user confirmed both tiles at 2880x1620, pan and tilt with both open, and
+the fixed lens's playback. Pausing the pan-tilt lens's playback while the fixed
+lens is open holds the picture in the bridge, since stopping the camera's media
+would stop the other tile too.
+
+Like Mi Home, the viewer reads the EC6 Dual Pro's detections from the cloud's
+alarm event list. Each names its lens, so each tile marks its own, in Mi Home's
+colours for a person, a vehicle, a non-motor vehicle and plain motion. The
+events and the held pause have not been tested on a camera yet.
 
 ## Dual-lens sessions
 

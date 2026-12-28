@@ -202,14 +202,17 @@ SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
         quirks.eventKinds = true;
         quirks.fastSpeeds = true;
     } else if (isEc6Dual(model)) {
-        // Not measured on hardware. Its card's index reads over TCP on channel
-        // 0 (issue #19's diagnostics: about 10,400 clips there and as many on
-        // the fixed lens's channel 10), and Mi Home's plugin plays the pan-tilt
-        // lens with autoswitchtolive 0, offset, speed and avchannelmerge 1, as
-        // it does the 2K Pro.
+        // Its card's index reads over TCP on channel 0 (issue #19's
+        // diagnostics: about 10,400 clips there and as many on the fixed
+        // lens's channel 10), and Mi Home's plugin plays the pan-tilt lens with
+        // autoswitchtolive 0, offset, speed and avchannelmerge 1, as it does
+        // the 2K Pro; Go to, 4x and 16x were confirmed on a camera in #19. The
+        // plugin reads detections from the cloud, person, vehicle and
+        // non-motor vehicle among them, each naming its lens.
         quirks.autoSwitchToLive = false;
         quirks.seeksInClip = true;
         quirks.fastSpeeds = true;
+        quirks.cloudEvents = true;
     }
     return quirks;
 }
