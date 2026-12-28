@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <chrono>
 #include <deque>
 #include <fstream>
 #include <mutex>
@@ -25,9 +24,14 @@ State& state() {
     return s;
 }
 
+// The PC's wall clock, as the rest of the viewer shows it. Formatting
+// system_clock gives UTC, and std::chrono's zone database is missing on some
+// Windows 10 builds, so ask Windows for the local time directly.
 std::string nowStamp() {
-    const auto now = std::chrono::system_clock::now();
-    return std::format("{:%Y-%m-%d %H:%M:%OS}", std::chrono::floor<std::chrono::milliseconds>(now));
+    SYSTEMTIME t{};
+    ::GetLocalTime(&t);
+    return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}", t.wYear, t.wMonth, t.wDay,
+                       t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
 }
 
 } // namespace
