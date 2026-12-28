@@ -773,10 +773,9 @@ void followPlayback(SdSeekState& s, int64_t at, int64_t requested) {
     clampView(s);
 }
 
-// The wheel over the bar zooms it about the pointer, and Shift+wheel, Ctrl+wheel
-// or a sideways wheel moves along it. Both keys move it, since some mouse
-// software turns one of them into the other. A right click shows the whole day
-// again.
+// The wheel over the bar, plain or with Ctrl, zooms it about the pointer, and
+// Shift+wheel or a sideways wheel moves along a zoomed bar; a whole day has
+// nowhere to move to. A right click shows the whole day again.
 void handleBarWheel(SdSeekState& s, const BarMap& map) {
     if (!ImGui::IsItemHovered()) {
         return;
@@ -790,9 +789,8 @@ void handleBarWheel(SdSeekState& s, const BarMap& map) {
     }
     const ImGuiIO& io = ImGui::GetIO();
     const int64_t span = s.viewEnd - s.viewBegin;
-    const bool along = io.KeyShift || io.KeyCtrl;
-    const float zoom = along ? 0.0f : io.MouseWheel;
-    const float pan = io.MouseWheelH + (along ? io.MouseWheel : 0.0f);
+    const float zoom = io.KeyShift ? 0.0f : io.MouseWheel;
+    const float pan = io.MouseWheelH + (io.KeyShift ? io.MouseWheel : 0.0f);
     if (zoom != 0.0f && map.valid() && span > 0) {
         const int64_t day = s.dayEnd - s.dayBegin;
         const int64_t anchor = map.instantAt(io.MousePos.x);
@@ -1288,8 +1286,8 @@ void drawSeekBar(App& app) {
                                "Shift+Left and Shift+Right step 10 seconds.")
                     : i18n::tr("The camera plays from the start of the clip covering this "
                                "moment. Left and Right skip a clip."),
-                i18n::tr("The wheel zooms the bar and Shift+wheel or Ctrl+wheel moves "
-                         "along it. Right-click shows the whole day."));
+                i18n::tr("The wheel or Ctrl+wheel zooms the bar; once zoomed in, "
+                         "Shift+wheel moves along it. Right-click shows the whole day."));
             drawBarTicks(map, clock);
         }
         ImGui::EndDisabled();

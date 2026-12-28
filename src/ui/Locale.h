@@ -401,7 +401,7 @@ inline const char* tr(const char* english) {
         {"The Settings screen", "攝影機設定畫面"},
         {"The camera normally picks this. Force TCP if UDP is blocked.", "通常由攝影機自動選擇；若 UDP 被封鎖，請選 TCP。"},
         {"The camera plays from the start of the clip covering this moment. Left and Right skip a clip.", "攝影機會從涵蓋此時間點的影片片段開頭播放。左右鍵切換影片片段。"},
-        {"The wheel zooms the bar and Shift+wheel or Ctrl+wheel moves along it. Right-click shows the whole day.", "滾輪縮放時間軸，Shift+滾輪或 Ctrl+滾輪左右移動；按右鍵回到整天。"},
+        {"The wheel or Ctrl+wheel zooms the bar; once zoomed in, Shift+wheel moves along it. Right-click shows the whole day.", "滾輪或 Ctrl+滾輪縮放時間軸，放大後 Shift+滾輪左右移動；按右鍵回到整天。"},
         {"The camera will be offline for around a minute.", "攝影機將離線約一分鐘。"},
         {"The camera will not move", "雲台無法轉動"},
         {"The camera's audible alarm", "攝影機警報聲"},
