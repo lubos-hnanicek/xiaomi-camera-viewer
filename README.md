@@ -52,7 +52,8 @@ folder is not writable.
 
 ## Features
 
-- Live view of several cameras at once, in a 1x1, 2x2, 3x3 or automatic grid
+- Live view of several cameras at once, in a 1x1, 1x2, 2x1, 2x2, 3x3 or
+  automatic grid
 - Hardware HEVC and H.264 decoding through Direct3D 11 video acceleration
 - Pan and tilt with a hold-to-move pad
 - Listening to a camera's microphone, one camera at a time
@@ -65,12 +66,16 @@ folder is not writable.
   image flip, motion detection and sensitivity, tracking, fill light, siren,
   indicator LED, recording mode and SD card status
 - Playback of the footage on a camera's own SD card, browsed by day, hour and
-  clip, on the CW400, C400, C301, C701, global CW300 and both lenses of the CW500
+  clip, on the CW400, C400, C301, C701, global CW300, 2K Pro PTZ and both lenses
+  of the CW500; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
+  playback and Mi Home's event labels
 - Both lenses of a dual-lens CW500 or CW501D as independent tiles over one camera
   session
 - Automatic reconnection with backoff when a camera drops the session
 - Sign-in handles captchas and two-step verification; the resulting token is
   stored encrypted with your Windows account key
+- An English or Traditional Chinese (Taiwan) interface, switched from the
+  Language menu
 
 Out of scope for now: two-way audio. Talking back needs an encoder and the
 return channel worked out; listening does not, and is implemented.
@@ -316,7 +321,8 @@ rules rather than this program's:
   minute, or for any instant inside a clip that is not its first, is answered
   "not found" by a camera that plainly holds the footage. The clip list and the
   seek bar both name those catalogue starts: dragging the bar plays the clip
-  covering that moment, from its beginning.
+  covering that moment, from its beginning. The 2K Pro PTZ is the exception,
+  described below.
 - **The catalogue is the whole card.** A fortnight of continuous recording is
   around twenty thousand clips, which the camera hands over in a second or two
   as one table. It is read once when the screen opens. A dual-lens CW500 keeps
@@ -352,6 +358,29 @@ Its transfer reaches 2.4–3.7 MB/s, 20–77x real time, even though its 3840x21
 HEVC picture is larger; a transfer still finishes in one to three seconds.
 Both send HEVC with Opus audio, and every downloaded file decoded end to end
 without an error.
+
+The 2K Pro PTZ (`chuangmi.camera.021a04`) needed a little more, and gives more
+back. It answers the punch over UDP only, so the RDT channel that carries the
+catalogue is reordered by the bridge, and its playback request has to say
+`autoswitchtolive` 0: the same request with 1 draws no answer at all. In
+exchange it honours `offset`, the seconds into a clip to start from, landing on
+the keyframe at or before that second. On this model the bar, **Go to** (a time
+such as `14:30:15` or `2026-12-24 14:30`) and the -1 min, -10 s, +10 s and
++1 min buttons play from the second asked for, and Shift+Left and Shift+Right
+step 10 seconds. **Pause** or Space stops the media and **Continue** asks for
+playback again at the paused second. 1x, 4x and 16x set the rate; the camera
+sends no sound above 1x and thins 16x towards keyframes, and silently ignores
+2x and 8x. Its zero-timestamp stop leaves the session silent, so **Back to
+live** stops media and starts it again instead, the way Mi Home does.
+
+It also keeps a per-day event index, read over RDT command 11 after the
+catalogue, a day at a time. The hour list counts the clips with a detection and
+each clip is labelled with the most important thing seen in it, using Mi Home's
+names, priority and colours: motion, a person moving, a pet, a face, a baby
+crying, an abnormal sound and so on. The index records far more detections than
+the event flag in the catalogue does: one real camera returned a catalogue of
+more than 26,000 clips and, for a single day, 492 detections. The request shapes
+match Mi Home's camera plugin.
 
 C301 files are consistently four bytes short of the size their final `mdat`
 declares. FFmpeg decodes them completely, so the missing bytes appear to be
@@ -744,6 +773,10 @@ stop command and holding a direction simply repeats the step. The camera reports
 where it ended up in its reply, which is how the mapping from each arrow to each
 motor was checked rather than assumed.
 
+The 2K Pro PTZ takes the same payload and turns about 2 degrees per step. Holding
+a direction repeats the step every 200 ms on that model, the rate Mi Home uses,
+which pans it at about 10 degrees a second; other models repeat every 300 ms.
+
 `scripts/probe-ptz.ps1` does all of this against a live camera: `-Mode step`
 checks that every arrow moves the axis it claims, and the other modes are there
 for working out a model that does not respond to the payload above.
@@ -777,17 +810,17 @@ for working out a model that does not respond to the payload above.
   `xiaomi.camera.c302o` as the C302, whose product specifications describe a
   motorized pan axis. The viewer exposes the existing MISS `0x112` controls for
   it, but that command has not been verified against C302 hardware.
-- **SD card playback cannot pause, and cannot seek inside a clip.** The camera
-  streams a recording in real time. The bar under the picture and the arrow keys
-  jump to another clip's start; playing from a moment part-way through a clip
-  still means playing that clip from its beginning.
-- **SD card playback is limited to the CW400, C400, C301, C701, the CW500 and
-  the global CW300.** The requests came from the CW400 and CW500 boards'
-  firmware, and the CW300, C301 and C701 were confirmed by running them against
-  real hardware. C400 (`chuangmi.camera.039a04`) is included by the current
-  build, but its hardware coverage is model-specific. The China CW300
-  (`moc001`) and other models are greyed out in the menu rather than offered
-  and left blank.
+- **SD card playback cannot pause, and cannot seek inside a clip, except on the
+  2K Pro PTZ.** The camera streams a recording in real time. The bar under the
+  picture and the arrow keys jump to another clip's start; playing from a moment
+  part-way through a clip still means playing that clip from its beginning.
+- **SD card playback is limited to the CW400, C400, C301, C701, the CW500, the
+  global CW300 and the 2K Pro PTZ.** The requests came from the CW400 and CW500
+  boards' firmware, and the CW300, C301, C701 and 2K Pro PTZ were confirmed by
+  running them against real hardware. C400 (`chuangmi.camera.039a04`) is
+  included by the current build, but its hardware coverage is model-specific.
+  The China CW300 (`moc001`) and other models are greyed out in the menu rather
+  than offered and left blank.
 - **C301 downloads may be limited by the camera rather than the link.** Its RDT
   transfer measured 1.1–2.3 MB/s on the one local network tested, well below
   what that link can carry. Whether the cap is firmware, SD-card read speed or

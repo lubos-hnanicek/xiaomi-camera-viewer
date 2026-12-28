@@ -12,6 +12,7 @@
 
 #include "app/App.h"
 #include "app/Theme.h"
+#include "ui/Locale.h"
 
 namespace xv {
 namespace {
@@ -131,13 +132,13 @@ bool drawToolbar(App& app) {
     bool leave = false;
     if (ImGui::BeginChild("##playback-toolbar", ImVec2(0, 0),
                           ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders)) {
-        if (ImGui::Button("Open...")) {
+        if (ImGui::Button(i18n::tr("Open..."))) {
             app.openRecordingDialog();
         }
         ImGui::SameLine();
 
         ImGui::BeginDisabled(!status.open || status.failed);
-        if (ImGui::Button(status.playing ? "Pause" : "Play")) {
+        if (ImGui::Button(status.playing ? i18n::tr("Pause") : i18n::tr("Play"))) {
             player.toggle();
         }
         ImGui::SameLine();
@@ -164,33 +165,33 @@ bool drawToolbar(App& app) {
             seeking.dragging = false;
             player.seek(position);
         }
-        ImGui::SetItemTooltip("Seek to the previous keyframe on release (Left/Right: 5 seconds)");
+        ImGui::SetItemTooltip(i18n::tr("Seek to the previous keyframe on release (Left/Right: 5 seconds)"));
         ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Back to live")) {
+        if (ImGui::Button(i18n::tr("Back to live"))) {
             leave = true;
         }
 
         bool focused = app.playbackFocused();
-        if (ImGui::Checkbox("Focus one track", &focused)) {
+        if (ImGui::Checkbox(i18n::tr("Focus one track"), &focused)) {
             app.setPlaybackFocused(focused);
         }
-        ImGui::SetItemTooltip("Double-clicking a video does the same (F)");
+        ImGui::SetItemTooltip(i18n::tr("Double-clicking a video does the same (F)"));
 
         ImGui::SameLine();
-        ImGui::TextColored(theme::kMuted, "Audio");
+        ImGui::TextColored(theme::kMuted, i18n::tr("Audio"));
         ImGui::SameLine();
 
         const auto& audios = player.audios();
-        const char* preview = "Mute";
+        const char* preview = i18n::tr("Mute");
         if (status.selectedAudio >= 0 &&
             status.selectedAudio < static_cast<int>(audios.size())) {
             preview = audios[static_cast<size_t>(status.selectedAudio)].title.c_str();
         }
         ImGui::SetNextItemWidth(240.0f);
         if (ImGui::BeginCombo("##playback-audio", preview)) {
-            if (ImGui::Selectable("Mute", status.selectedAudio < 0)) {
+            if (ImGui::Selectable(i18n::tr("Mute"), status.selectedAudio < 0)) {
                 player.setAudioTrack(-1);
             }
             for (size_t i = 0; i < audios.size(); ++i) {
@@ -210,7 +211,7 @@ bool drawToolbar(App& app) {
         if (status.recordingStartUtcMs >= 0) {
             const std::string localTime =
                 localRecordingTime(status.recordingStartUtcMs + shownMs);
-            ImGui::TextColored(theme::kMuted, "Recorded time: %s", localTime.c_str());
+            ImGui::TextColored(theme::kMuted, i18n::tr("Recorded time: %s"), localTime.c_str());
         }
 
         const std::string& openError = app.playbackError();
@@ -302,7 +303,7 @@ void drawTile(App& app, size_t index, ImVec2 size, bool selected) {
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
         } else {
             ImGui::Dummy(ImVec2(available.x, 0));
-            ui::centeredNote("Waiting for video...", available.x, videoHeight);
+            ui::centeredNote(i18n::tr("Waiting for video..."), available.x, videoHeight);
         }
 
         ImGui::SetCursorScreenPos(origin);
@@ -360,7 +361,7 @@ void drawPlaybackView(App& app) {
     const auto& tracks = player.videos();
     if (tracks.empty()) {
         const ImVec2 available = ImGui::GetContentRegionAvail();
-        ui::centeredNote("Open a Xiaomi Viewer MKV recording to play it.", available.x,
+        ui::centeredNote(i18n::tr("Open a Xiaomi Viewer MKV recording to play it."), available.x,
                          available.y);
         ImGui::EndChild();
         ImGui::PopStyleVar();
