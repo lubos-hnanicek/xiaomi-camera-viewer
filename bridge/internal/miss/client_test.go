@@ -2,6 +2,23 @@ package miss
 
 import "testing"
 
+func TestDualHighProfiles(t *testing.T) {
+	for _, model := range []string{"chuangmi.camera.072ae2", "chuangmi.camera.075ae1"} {
+		for _, tc := range []struct{ channel, a, b, want string }{
+			{"", "hd", "", `{"videoquality":3,"enableaudio":0}`},
+			{"1", "hd", "", `{"videoquality":-1,"videoquality2":3,"enableaudio":0}`},
+			{"both", "", "hd", `{"videoquality":3,"videoquality2":3,"enableaudio":0}`},
+			{"both", "2", "hd", `{"videoquality":2,"videoquality2":3,"enableaudio":0}`},
+			{"both", "hd", "2", `{"videoquality":3,"videoquality2":2,"enableaudio":0}`},
+			{"both", "auto", "sd", `{"videoquality":0,"videoquality2":1,"enableaudio":0}`},
+		} {
+			if got := mediaStartBody(model, tc.channel, tc.a, tc.b, false); got != tc.want {
+				t.Errorf("%s: got %s, want %s", model, got, tc.want)
+			}
+		}
+	}
+}
+
 func TestResolveQuality(t *testing.T) {
 	tests := []struct {
 		name    string

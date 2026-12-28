@@ -119,6 +119,101 @@ const std::vector<MiotAction> kC400Actions = {
     {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
 };
 
+// C300 Dual (public MIoT specification chuangmi-072ae2:1).
+// Model-specific properties and enum values from the public specification.
+// Recording modes and SIIDs differ from the 2K Pro. No maintenance actions.
+const std::vector<MiotProperty> kC300DualProperties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"image-rollover", "Flip image", "Image", 2, 4, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "On"}, {1, "Off"}, {2, "Auto"}}},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 5, MiotType::Bool, true},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 6, MiotType::Bool, true},
+    {"glimmer-full-color", "Low-light color", "Image", 2, 7, MiotType::Bool, true},
+    {"image-distortion-correction", "Distortion correction", "Image", 2, 14, MiotType::Bool, true},
+    {"human-tracking", "Track people", "Tracking", 2, 9, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 4, 1, MiotType::Bool, true},
+    {"volume", "Speaker volume", "Lights and sound", 6, 1, MiotType::Int, true, 0, 100, 1},
+    {"recording-mode", "Recording mode", "Recording", 2, 11, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "On motion"}, {2, "Continuous"}}},
+    {"sd-total", "SD total (KB)", "Recording", 3, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 3, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 3, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 1, 30, 1},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "Medium"}, {2, "High"}}},
+    {"human-detection", "Human detection", "Detection", 8, 6, MiotType::Bool, true},
+    {"sound-detection-switch", "Sound detection", "Detection", 8, 20, MiotType::Bool, true},
+};
+
+// CW100 Dual (chuangmi-075ae1:1:0000D070). Public spec only, pending
+// device verification. Night mode 0 is daylight, unlike the C300 Dual.
+const std::vector<MiotProperty> kCw100DualProperties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "Black and white"}, {2, "Smart full colour"}}},
+    {"image-rollover", "Flip image", "Image", 2, 4, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 5, MiotType::Bool, true},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 6, MiotType::Bool, true},
+    {"glimmer-full-color", "Low-light color", "Image", 2, 7, MiotType::Bool, true},
+    {"image-distortion-correction", "Distortion correction", "Image", 2, 14, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 4, 1, MiotType::Bool, true},
+    {"volume", "Speaker volume", "Lights and sound", 6, 1, MiotType::Int, true, 0, 100, 1},
+    {"recording-mode", "Recording mode", "Recording", 2, 11, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "On motion"}, {2, "Continuous"}}},
+    {"sd-total", "SD total (KB)", "Recording", 3, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 3, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 3, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 1, 30, 1},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "Medium"}, {2, "High"}}},
+    {"human-detection", "Human detection", "Detection", 8, 6, MiotType::Bool, true},
+};
+
+// 2K Pro PTZ (chuangmi.camera.021a04), from its public specification
+// (urn:miot-spec-v2:device:camera:0000A01C:chuangmi-021a04:3) and read back from
+// a camera. Night vision counts 0 as on, as the C400 does. Storage is in KB:
+// a 128 GB card reads 124,813,312. Pan and tilt is not in the specification at
+// all; it is the MISS motor command, as on the CW400.
+const std::vector<MiotProperty> kPtz2kProProperties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"image-rollover", "Flip image", "Image", 2, 2, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "On"}, {1, "Off"}, {2, "Auto"}}},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 5, MiotType::Bool, true},
+    {"glimmer-full-color", "Low-light color", "Image", 2, 6, MiotType::Bool, true},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 9, MiotType::Bool, true},
+    {"motion-tracking", "Track movement", "Tracking", 2, 8, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 3, 1, MiotType::Bool, true},
+    {"recording-mode", "Recording mode", "Recording", 2, 7, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Continuous"}, {1, "On motion"}, {2, "Off"}}},
+    // No sd-status: both cameras read 4, "formatting", from a value last
+    // updated weeks earlier while their cards were recording, so the property
+    // is not kept current and would only mislead. The sizes below are.
+    {"sd-total", "SD total (KB)", "Recording", 4, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 4, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 4, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 0, 30, 1, {},
+     "Minutes to wait before raising the same alarm again."},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "High"}}},
+    {"motion-detection-start-time", "Active from", "Detection", 5, 4, MiotType::String, true},
+    {"motion-detection-end-time", "Active until", "Detection", 5, 5, MiotType::String, true},
+    {"bluetooth-switch", "Bluetooth gateway", "Maintenance", 9, 1, MiotType::Bool, true},
+};
+
+const std::vector<MiotAction> kPtz2kProActions = {
+    {"sd-format", "Format SD card", "Maintenance", 4, 1, true,
+     "Erases every recording on the card. This cannot be undone."},
+    {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
+};
+
 // The CW501D shares the CW500's stream protocol, but its MIoT spec has
 // different enum values and several controls under different service ids.
 const std::vector<MiotProperty> kCw501dProperties = {
@@ -538,11 +633,16 @@ const std::vector<MiotAction> kCw700sActions = {
 } // namespace
 
 const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
+    if (model == "chuangmi.camera.072ae2") return kC300DualProperties;
+    if (model == "chuangmi.camera.075ae1") return kCw100DualProperties;
     if (model == "isa.camera.cw501d") {
         return kCw501dProperties;
     }
     if (isC400(model)) {
         return kC400Properties;
+    }
+    if (isPtz2kPro(model)) {
+        return kPtz2kProProperties;
     }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {
@@ -569,11 +669,16 @@ const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
 }
 
 const std::vector<MiotAction>& cameraActions(const std::string& model) {
+    if (model == "chuangmi.camera.072ae2") return kNoActions;
+    if (model == "chuangmi.camera.075ae1") return kNoActions;
     if (model == "isa.camera.cw501d") {
         return kCw501dActions;
     }
     if (isC400(model)) {
         return kC400Actions;
+    }
+    if (isPtz2kPro(model)) {
+        return kPtz2kProActions;
     }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {

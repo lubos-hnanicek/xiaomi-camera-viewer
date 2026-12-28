@@ -262,6 +262,10 @@ func resolveQuality(model, quality string) string {
 		// Most cameras call 2 their high quality. A few expose a better 3, and
 		// on others 3 has broken codec parameters, so this is per-model.
 		switch model {
+		case "chuangmi.camera.072ae2", "chuangmi.camera.075ae1":
+			// C300 Dual and CW100 Dual delivered 848x480 on both lenses
+			// with profile 2. Use 3 for High; keep numeric overrides intact.
+			return "3"
 		case ModelC200, ModelC300, ModelHLC8, ModelHLC8A, ModelC400, Model500DH, ModelCW501D, ModelMod11, ModelMoc006:
 			// Measured against a real global/EU CW300 (see scripts/probe-quality.ps1):
 			// profile 2 (the external go2rtc deployment's default, and this bridge's
@@ -292,6 +296,12 @@ func (c *Client) StopMedia() error {
 
 func (c *Client) StartAudio() error {
 	return c.writeCommand(command(cmdAudioStart, ""))
+}
+
+// StopAudio stops the microphone stream. Mi Home sends it beside the video
+// stop when it pauses a recording.
+func (c *Client) StopAudio() error {
+	return c.writeCommand(command(cmdAudioStop, ""))
 }
 
 // Motor operations, as accepted by the CW400 and CW500. Each one moves the lens

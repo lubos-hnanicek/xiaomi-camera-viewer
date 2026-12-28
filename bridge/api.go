@@ -16,6 +16,7 @@ import (
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/cloud"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/lan"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/miss/cs2"
+	"github.com/spec8472/xiaomi-viewer/bridge/internal/recordings"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/stream"
 )
 
@@ -626,6 +627,13 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 		Start     int64  `json:"start"`
 		End       int64  `json:"end"`
 		Lenses    lensList `json:"lenses"`
+		// Per-firmware playback options; see recordings.PlaybackOptions.
+		Offset           int64 `json:"offset"`
+		AutoSwitchToLive *bool `json:"autoswitchtolive"`
+		ResumeLive       bool  `json:"resume_live"`
+		Speed            int   `json:"speed"`
+		Day              string `json:"day"`
+		Raw              bool   `json:"raw"`
 	}
 	if err := json.Unmarshal(request, &req); err != nil {
 		return errResponse(err)
@@ -645,6 +653,23 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 			return errResponse(err)
 		}
 		return okResponse(map[string]any{"clips": clips})
+
+	// One day's event index: which kind of detection each event clip holds.
+	// day is the camera's local date as YYYYMMDD.
+	case "recordings.events":
+		events, pages, err := s.Events(req.Day)
+		if err != nil {
+			return errResponse(err)
+		}
+		out := map[string]any{"events": events}
+		if req.Raw {
+			raw := make([]string, len(pages))
+			for i, p := range pages {
+				raw[i] = hex.EncodeToString(p)
+			}
+			out["pages"] = raw
+		}
+		return okResponse(out)
 
 	// Histogram of one raw index. A CW500's second lens is not marked here:
 	// only the event bit appears above the duration, and channels 1 and 2
@@ -697,7 +722,11 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 	// plainly covers, is answered "filenotfound" by a camera that holds the
 	// footage.
 	case "playback.start":
-		status, err := s.Play(req.Start, req.End, []int(req.Lenses))
+		opt := recordings.PlaybackOptions{Offset: req.Offset, Speed: req.Speed}
+		if req.AutoSwitchToLive != nil && !*req.AutoSwitchToLive {
+			opt.NoAutoSwitch = true
+		}
+		status, err := s.Play(req.Start, req.End, []int(req.Lenses), opt)
 		if err != nil {
 			return errResponse(err)
 		}
@@ -709,8 +738,14 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 			"lens":     status.Lens,
 		})
 
+	case "playback.pause":
+		if err := s.PausePlayback(); err != nil {
+			return errResponse(err)
+		}
+		return okResponse(nil)
+
 	case "playback.stop":
-		if err := s.StopPlayback(); err != nil {
+		if err := s.StopPlayback(req.ResumeLive); err != nil {
 			return errResponse(err)
 		}
 		return okResponse(nil)

@@ -323,6 +323,7 @@ private:
         UiFont type;
         std::string name;
         ImFont* font;
+        bool chinese;
     };
 
     static LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
