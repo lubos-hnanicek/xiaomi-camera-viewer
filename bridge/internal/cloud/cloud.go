@@ -428,6 +428,36 @@ func (c *Cloud) UserToken() (string, string) {
 // Request performs a signed, RC4-encrypted IoT API call and returns the
 // decrypted `result` member of the response.
 func (c *Cloud) Request(baseURL, apiURL, params string, headers map[string]string) ([]byte, error) {
+	plaintext, err := c.signedRequest("POST", baseURL, apiURL, params, headers)
+	if err != nil {
+		return nil, err
+	}
+
+	var res1 struct {
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Result  json.RawMessage `json:"result"`
+	}
+	if err = json.Unmarshal(plaintext, &res1); err != nil {
+		return nil, err
+	}
+
+	if res1.Code != 0 {
+		return nil, errors.New("xiaomi: " + res1.Message)
+	}
+
+	return res1.Result, nil
+}
+
+// RequestGet signs a GET the same way and returns the decrypted body as is.
+// The smart-camera business API (event lists) takes only GET and answers
+// with {"code":0,"data":...} rather than a result.
+func (c *Cloud) RequestGet(baseURL, apiURL, params string) ([]byte, error) {
+	return c.signedRequest("GET", baseURL, apiURL, params, nil)
+}
+
+// signedRequest sends one RC4-signed call and returns the decrypted body.
+func (c *Cloud) signedRequest(method, baseURL, apiURL, params string, headers map[string]string) ([]byte, error) {
 	c.mu.Lock()
 	cookies := c.cookies
 	ssecurity := c.ssecurity
@@ -443,7 +473,7 @@ func (c *Cloud) Request(baseURL, apiURL, params string, headers map[string]strin
 	signedNonce := genSignedNonce(ssecurity, nonce)
 
 	// 1. Hash the plaintext data parameter.
-	form.Set("rc4_hash__", genSignature64("POST", apiURL, form, signedNonce))
+	form.Set("rc4_hash__", genSignature64(method, apiURL, form, signedNonce))
 
 	// 2. Encrypt every parameter, including that hash.
 	for _, v := range form {
@@ -455,18 +485,26 @@ func (c *Cloud) Request(baseURL, apiURL, params string, headers map[string]strin
 	}
 
 	// 3. Sign the encrypted form.
-	form.Set("signature", genSignature64("POST", apiURL, form, signedNonce))
+	form.Set("signature", genSignature64(method, apiURL, form, signedNonce))
 
 	// 4. Publish the nonce so the server can derive the same key.
 	form.Set("_nonce", base64.StdEncoding.EncodeToString(nonce))
 
-	req, err := http.NewRequest("POST", baseURL+apiURL, strings.NewReader(form.Encode()))
+	var req *http.Request
+	var err error
+	if method == "GET" {
+		req, err = http.NewRequest("GET", baseURL+apiURL+"?"+form.Encode(), nil)
+	} else {
+		req, err = http.NewRequest("POST", baseURL+apiURL, strings.NewReader(form.Encode()))
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	req.Header.Set("Cookie", cookies)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if method != "GET" {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -492,25 +530,7 @@ func (c *Cloud) Request(baseURL, apiURL, params string, headers map[string]strin
 		return nil, err
 	}
 
-	plaintext, err := crypt(signedNonce, ciphertext)
-	if err != nil {
-		return nil, err
-	}
-
-	var res1 struct {
-		Code    int             `json:"code"`
-		Message string          `json:"message"`
-		Result  json.RawMessage `json:"result"`
-	}
-	if err = json.Unmarshal(plaintext, &res1); err != nil {
-		return nil, err
-	}
-
-	if res1.Code != 0 {
-		return nil, errors.New("xiaomi: " + res1.Message)
-	}
-
-	return res1.Result, nil
+	return crypt(signedNonce, ciphertext)
 }
 
 // readLoginResponse strips the anti-JSON-hijacking prefix the account service

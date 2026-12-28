@@ -193,6 +193,8 @@ inline const char* tr(const char* english) {
         {"Key areas", "重點區域"},
         {"Keyboard and mouse", "鍵盤與滑鼠"},
         {"Known face", "熟人"},
+        {"Vehicle", "車輛"},
+        {"Non-motor vehicle", "非機動車"},
         {"LED", "補光燈"},
         {"Language", "語言"},
         {"Latest stable version: %s", "最新穩定版本：%s"},

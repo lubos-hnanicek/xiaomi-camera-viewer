@@ -42,6 +42,10 @@ inline constexpr int32_t kSdKindBabyCry = 7;
 inline constexpr int32_t kSdKindCalling = 8;
 inline constexpr int32_t kSdKindAbnormalSound = 9;
 inline constexpr int32_t kSdKindLoudSound = 13;
+// Named only by the cloud's alarm event list, which Mi Home ranks above every
+// kind the cameras number; kept clear of the firmware's values.
+inline constexpr int32_t kSdKindVehicle = 100;
+inline constexpr int32_t kSdKindNonMotor = 101;
 
 struct SdClip {
     int64_t start = 0; // Unix seconds

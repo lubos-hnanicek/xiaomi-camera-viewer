@@ -104,6 +104,14 @@ struct SdPlaybackQuirks {
     // with the kind of each detection: picture changed, person moved, and so
     // on. The recording index only says that a clip holds an event.
     bool eventKinds = false;
+    // Whether the kind of each detection comes from the cloud's alarm event
+    // list instead, as Mi Home's plugin reads it for the model. The list holds
+    // only what the camera uploaded while its alarm was on, so it can be
+    // shorter than the card's own index.
+    bool cloudEvents = false;
+
+    // Whether anything says what each detection was.
+    [[nodiscard]] bool knowsEventKinds() const { return eventKinds || cloudEvents; }
     // Whether playback runs at 4x and 16x as well as 1x, the rates Mi Home
     // offers for the model. Sent as the request's speed.
     bool fastSpeeds = false;

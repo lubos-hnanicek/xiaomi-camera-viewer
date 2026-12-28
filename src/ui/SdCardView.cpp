@@ -239,6 +239,8 @@ KindLabel kindLabel(int32_t kind, bool plainEvent) {
     case kSdKindCalling: return {i18n::tr("Call"), hexColor(0x6395FF)};
     case kSdKindAbnormalSound:
     case kSdKindLoudSound: return {i18n::tr("Abnormal sound"), hexColor(0xF29E60)};
+    case kSdKindVehicle: return {i18n::tr("Vehicle"), hexColor(0x4195EA)};
+    case kSdKindNonMotor: return {i18n::tr("Non-motor vehicle"), hexColor(0x8881E2)};
     case kSdKindNone:
         if (!plainEvent) {
             return {};
@@ -1051,7 +1053,7 @@ void drawSeekBar(App& app) {
             }
             ImGui::EndDisabled();
 
-            if (sdPlaybackQuirks(app.sdPlayer().camera().model).eventKinds) {
+            if (sdPlaybackQuirks(app.sdPlayer().camera().model).knowsEventKinds()) {
                 ImGui::SameLine();
                 ImGui::Dummy(ImVec2(8.0f, 0.0f));
                 ImGui::SameLine();
