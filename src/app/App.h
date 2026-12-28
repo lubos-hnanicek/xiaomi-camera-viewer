@@ -133,6 +133,9 @@ struct DiscoveredDevice {
     std::string model;
     std::string ip;
     std::string mac;
+    // The Wi-Fi signal in dBm as the device last reported it to the cloud, or
+    // 0 when it has not. Mi Home's network page shows the same figure as RSSI.
+    int rssi = 0;
 };
 
 struct WindowsFontOption {
@@ -182,6 +185,9 @@ public:
 
     void refreshDevices();
     [[nodiscard]] bool devicesBusy() const { return deviceTask_.busy(); }
+    // A configured camera's Wi-Fi signal in dBm from the last device list, or 0
+    // when it is not known.
+    [[nodiscard]] int cameraRssi(const std::string& did) const;
     [[nodiscard]] const std::string& deviceError() const { return deviceError_; }
 
     struct DiagnosticsViewState {
@@ -391,6 +397,9 @@ private:
 
     AsyncTask<Json> loginTask_;
     AsyncTask<Json> deviceTask_;
+    // When the device list was last asked for. The grid reads it again every
+    // few minutes for the Wi-Fi signal each tile shows.
+    std::chrono::steady_clock::time_point devicesAskedAt_{};
     AsyncTask<Json> restoreTask_;
     std::string deviceError_;
     CameraDiagnostics cameraDiagnostics_;
