@@ -87,13 +87,22 @@ int main() {
         assert(!cw400.fastSpeeds);
     }
 
-    // EC6 Dual Pro: the pan-tilt lens alone for now, with its pad and the 2K
-    // Pro's playback request shape over TCP on channel 0.
+    // EC6 Dual Pro: the pan-tilt lens with its pad and the 2K Pro's playback
+    // request shape over TCP on channel 0, and the fixed lens as a second tile
+    // that records on channel 10 and cannot be turned.
     assert(xv::isEc6Dual("chuangmi.camera.068ac1"));
-    assert(!isDualLens("chuangmi.camera.068ac1"));
+    assert(isDualLens("chuangmi.camera.068ac1"));
     assert(hasMotor("chuangmi.camera.068ac1"));
     assert(supportsSdPlayback("chuangmi.camera.068ac1"));
     assert(sdRecordingChannel("chuangmi.camera.068ac1", "") == 0);
+    assert(sdRecordingChannel("chuangmi.camera.068ac1", "1") == 10);
+    {
+        xv::CameraConfig ec6;
+        ec6.model = "chuangmi.camera.068ac1";
+        assert(ec6.motorised());
+        ec6.channel = "1";
+        assert(!ec6.motorised());
+    }
     {
         const xv::SdPlaybackQuirks ec6 = xv::sdPlaybackQuirks("chuangmi.camera.068ac1");
         assert(ec6.transport == "tcp");

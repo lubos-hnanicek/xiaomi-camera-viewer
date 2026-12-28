@@ -160,8 +160,16 @@ public:
 
     // Whether play() lands on the second asked for rather than on the start of
     // the clip covering it, which is what makes relative seeking worth offering.
+    // A clip fetched as a file, as a second lens's is, plays from its start
+    // whatever the model's streamed playback can do.
     [[nodiscard]] bool seeksInClip() const {
-        return sdPlaybackQuirks(camera_.model).seeksInClip;
+        return !usesFilePlayback() && sdPlaybackQuirks(camera_.model).seeksInClip;
+    }
+
+    // Whether 4x and 16x are offered. They are rates of the model's streamed
+    // playback, which a clip fetched as a file does not go through.
+    [[nodiscard]] bool fastSpeeds() const {
+        return !usesFilePlayback() && sdPlaybackQuirks(camera_.model).fastSpeeds;
     }
 
     // Plays from this many seconds after (or before, when negative) the moment

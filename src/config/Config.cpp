@@ -131,7 +131,11 @@ bool isDualLens(const std::string& model) {
            model.find("cw500") != std::string::npos ||
            model.find("500dh") != std::string::npos ||
            model.find("cw501d") != std::string::npos ||
-           model == "mxiang.camera.c500os";
+           model == "mxiang.camera.c500os" ||
+           // Mi Home's plugin asks the EC6 Dual Pro for both lenses with
+           // videoquality and videoquality2 in one video-start command, as the
+           // CW500 is asked, and its fixed lens records on channel 10.
+           isEc6Dual(model);
 }
 
 uint32_t sdRecordingChannel(const std::string& model, const std::string& channel) {

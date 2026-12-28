@@ -539,7 +539,10 @@ func isDualLensModel(model string) bool {
 		strings.Contains(model, "500dh") ||
 		strings.Contains(model, "cw500") ||
 		strings.Contains(model, "cw501d") ||
-		model == "mxiang.camera.c500os"
+		model == "mxiang.camera.c500os" ||
+		// The EC6 Dual Pro: Mi Home's plugin sends it videoquality and
+		// videoquality2 in one video-start command, as the CW500 takes them.
+		model == "chuangmi.camera.068ac1"
 }
 
 // lanSearchTimeout bounds the broadcast search. Cameras answer within a second,

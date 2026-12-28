@@ -2,7 +2,7 @@
 
 A native Windows application for watching and controlling Xiaomi CW400 and CW500
 cameras, with provisional support for the CW501D, CW300, C301, C701, CW700S and
-the pan-tilt lens of the IMILAB EC6 Dual Pro.
+the IMILAB EC6 Dual Pro.
 One executable, no Docker, no WSL, no browser.
 
 Video travels straight from the camera to your PC over the local network.
@@ -68,10 +68,10 @@ folder is not writable.
   indicator LED, recording mode and SD card status
 - Playback of the footage on a camera's own SD card, browsed by day, hour and
   clip, on the CW400, C400, C301, C701, global CW300, 2K Pro PTZ, both lenses
-  of the CW500 and the EC6 Dual Pro's pan-tilt lens; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
+  of the CW500 and the EC6 Dual Pro; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
   playback and Mi Home's event labels
-- Both lenses of a dual-lens CW500 or CW501D as independent tiles over one camera
-  session
+- Both lenses of a dual-lens CW500, CW501D or EC6 Dual Pro as independent tiles
+  over one camera session
 - Automatic reconnection with backoff when a camera drops the session
 - Sign-in handles captchas and two-step verification; the resulting token is
   stored encrypted with your Windows account key
@@ -700,8 +700,12 @@ for the top quality and gives 2880x1620. Its settings come from a table
 transcribed from the public
 [068ac1 specification](https://home.miot-spec.com/spec/chuangmi.camera.068ac1),
 with a power switch for each lens. A user confirmed pan and tilt, the
-resolution, the settings and SD playback on a camera (issue #19). The fixed lens
-is not offered yet.
+resolution, the settings and SD playback on a camera (issue #19).
+
+The fixed lens is offered as **Add lens 2**, the way the CW500's second lens is:
+both tiles share one session, the plugin's `videoquality2` asks for the fixed
+lens's picture, and its SD playback downloads each clip from channel 10. That
+part has not been tested on a camera yet.
 
 ## Dual-lens sessions
 
@@ -834,9 +838,9 @@ for working out a model that does not respond to the payload above.
   picture and the arrow keys jump to another clip's start; playing from a moment
   part-way through a clip still means playing that clip from its beginning.
 - **SD card playback is limited to the CW400, C400, C301, C701, the CW500, the
-  global CW300, the 2K Pro PTZ and the EC6 Dual Pro's pan-tilt lens.** The
+  global CW300, the 2K Pro PTZ and the EC6 Dual Pro.** The
   requests came from the CW400 and CW500 boards' firmware, and the CW300, C301,
-  C701, 2K Pro PTZ and EC6 Dual Pro were confirmed by
+  C701, 2K Pro PTZ and EC6 Dual Pro's pan-tilt lens were confirmed by
   running them against real hardware. C400 (`chuangmi.camera.039a04`) is
   included by the current build, but its hardware coverage is model-specific.
   The China CW300 (`moc001`) and other models are greyed out in the menu rather
