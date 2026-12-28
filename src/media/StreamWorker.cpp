@@ -579,7 +579,7 @@ void StreamWorker::ptzLoop() {
     // How often a held direction is repeated. One step is a few degrees, so this
     // sets the panning speed: short enough to feel continuous, long enough that a
     // brief tap nudges the lens instead of throwing it across the room.
-    constexpr auto kStepInterval = std::chrono::milliseconds(300);
+    const auto kStepInterval = std::chrono::milliseconds(ptzRepeatMs(camera_.model));
 
     while (!stopping_.load(std::memory_order_acquire)) {
         std::string direction;

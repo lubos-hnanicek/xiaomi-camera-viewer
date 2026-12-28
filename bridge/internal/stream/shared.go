@@ -250,7 +250,7 @@ func (p *sharedPhysical) newSession(cfg Config, lane int) *Session {
 		quality:    cfg.Quality,
 		frames:     make(chan *Frame, queueDepth),
 		done:       make(chan struct{}),
-		rdtFeed:    make(chan rdtMessage, feedDepth),
+		rdtFeed:    make(chan rdtMessage, rdtFeedDepth),
 		replyFeed:  make(chan reply, feedDepth),
 		Protocol:   p.client.Protocol(),
 		RemoteAddr: p.client.RemoteAddr().String(),

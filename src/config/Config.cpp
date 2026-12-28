@@ -94,6 +94,8 @@ GridLayout layoutFromInt(int value) {
     case 0: return GridLayout::One;
     case 1: return GridLayout::TwoByTwo;
     case 2: return GridLayout::ThreeByThree;
+    case 4: return GridLayout::OneByTwo;
+    case 5: return GridLayout::TwoByOne;
     default: return GridLayout::Auto;
     }
 }
@@ -163,12 +165,35 @@ bool isC701(const std::string& model) {
     return model == "chuangmi.camera.079ae2";
 }
 
+bool isPtz2kPro(const std::string& model) {
+    return model == "chuangmi.camera.021a04";
+}
+
 bool supportsSdPlayback(const std::string& model) {
     return model.find("hlc8a") != std::string::npos ||
            model.find("500dh") != std::string::npos ||
            model.find("cw501d") != std::string::npos ||
            model == "mxiang.camera.moc006" ||
-           isC400(model) || isC301(model) || isC701(model);
+           isC400(model) || isC301(model) || isC701(model) || isPtz2kPro(model);
+}
+
+SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
+    SdPlaybackQuirks quirks;
+    if (isPtz2kPro(model)) {
+        // Measured on firmware served to a Taiwan-region account in 2026-12:
+        // the punch is answered with the UDP ready message only, a request
+        // with autoswitchtolive 1 draws no answer at all, offset seeks to the
+        // keyframe before the asked second, and the zero-timestamp stop leaves
+        // the session silent until a media stop and start. Mi Home's camera
+        // plugin sends this same shape.
+        quirks.transport.clear();
+        quirks.autoSwitchToLive = false;
+        quirks.seeksInClip = true;
+        quirks.resumeLiveOnStop = true;
+        quirks.eventKinds = true;
+        quirks.fastSpeeds = true;
+    }
+    return quirks;
 }
 
 bool isC500(const std::string& model) {
@@ -195,11 +220,18 @@ bool hasMotor(const std::string& model) {
            model.find(".hlmax") != std::string::npos ||
            isCw300(model) ||
            isC400(model) ||
+           // MISS 0x112 measured on the 2K Pro PTZ: operation 1 turns the view
+           // left and 2 right, each answered 0x113 with the new angle.
+           isPtz2kPro(model) ||
            isC500(model) ||
            isCw700s(model) ||
            // Xiaomi identifies this as the motorized C302, but its MISS PTZ
            // command has not yet been verified against hardware.
            model == "xiaomi.camera.c302o";
+}
+
+int ptzRepeatMs(const std::string& model) {
+    return isPtz2kPro(model) ? 200 : 300;
 }
 
 bool CameraConfig::motorised() const {
@@ -313,6 +345,7 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
                 kMaximumUiFontSize, kDefaultUiFontSize);
         config.uiFontSize = kDefaultUiFontSize;
     }
+    config.uiChinese = root.value("ui_chinese", false);
     config.autoUpdateCheck = root.value("auto_update_check", true);
     config.liveViewZoom = root.value("live_view_zoom", 2.0f);
     if (!std::isfinite(config.liveViewZoom) || config.liveViewZoom < 1.0f) {
@@ -364,6 +397,7 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     root["ui_scale"] = uiScale;
     root["ui_font"] = uiFontName;
     root["ui_font_size"] = uiFontSize;
+    root["ui_chinese"] = uiChinese;
     root["auto_update_check"] = autoUpdateCheck;
     root["live_view_zoom"] = liveViewZoom;
 
