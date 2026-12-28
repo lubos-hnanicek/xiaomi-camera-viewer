@@ -340,7 +340,7 @@ private:
     bool setupImGui();
     void teardownImGui();
 
-    void frame();
+    HRESULT frame(bool restoring);
 
     // The shortcuts that belong to the whole app rather than to one screen.
     // ImGui draws a menu item's shortcut as a label and does nothing else with
@@ -376,7 +376,7 @@ private:
 
     Screen screen_ = Screen::Login;
     bool running_ = true;
-    bool occluded_ = false;
+    bool restorePending_ = false;
     UINT pendingWidth_ = 0;
     UINT pendingHeight_ = 0;
 

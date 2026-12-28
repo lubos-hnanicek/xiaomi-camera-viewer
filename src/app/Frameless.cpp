@@ -60,11 +60,16 @@ RECT clientRectFor(HWND window, const RECT& proposed) {
     // is off screen and the taskbar is buried.
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
-    if (::GetMonitorInfoW(::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) == 0) {
+    // WM_NCCALCSIZE runs before Windows commits the new position. The
+    // window handle can still describe the old (or minimized) monitor.
+    // Use the proposed screen rectangle, including negative desktop origins.
+    const HMONITOR target = ::MonitorFromRect(&proposed, MONITOR_DEFAULTTONULL);
+    if (!target || !::GetMonitorInfoW(target, &monitor)) {
         return proposed;
     }
 
-    RECT client = monitor.rcWork;
+    RECT client{};
+    if (!::IntersectRect(&client, &proposed, &monitor.rcWork)) return proposed;
     keepAutoHideTaskbarReachable(monitor, client);
     return client;
 }

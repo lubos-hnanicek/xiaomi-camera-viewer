@@ -153,24 +153,35 @@ void D3D11Context::releaseRenderTarget() {
     renderTarget_.Reset();
 }
 
-void D3D11Context::resize(UINT width, UINT height) {
+bool D3D11Context::resize(UINT width, UINT height, bool force) {
     if (swapChain_ == nullptr || width == 0 || height == 0) {
-        return;
+        return false;
     }
-    if (width == width_ && height == height_) {
-        return;
+    if (!force && renderTarget_ && width == width_ && height == height_) {
+        return true;
     }
 
     ContextLock lock(*this);
 
+    // Drop both the context's binding and our own reference before ResizeBuffers.
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
     releaseRenderTarget();
-    if (FAILED(swapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0))) {
-        XV_ERROR("swap chain resize to {}x{} failed", width, height);
+    if (force) context_->Flush();
+    const HRESULT hr = swapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    if (FAILED(hr)) {
+        XV_ERROR("restore: ResizeBuffers {}x{} failed (0x{:08X}), device 0x{:08X}",
+                 width, height, static_cast<unsigned>(hr),
+                 static_cast<unsigned>(device_->GetDeviceRemovedReason()));
+        return false;
     }
-    createRenderTarget();
+    if (!createRenderTarget()) {
+        XV_ERROR("restore: cannot create render target {}x{}", width, height);
+        return false;
+    }
 
     width_ = width;
     height_ = height;
+    return true;
 }
 
 void D3D11Context::beginFrame(const float clearColor[4]) {
@@ -179,15 +190,16 @@ void D3D11Context::beginFrame(const float clearColor[4]) {
     context_->ClearRenderTargetView(target, clearColor);
 }
 
-void D3D11Context::present(bool vsync) {
+HRESULT D3D11Context::present(bool vsync) {
     if (swapChain_ == nullptr) {
-        return;
+        return E_POINTER;
     }
     const HRESULT hr = swapChain_->Present(vsync ? 1 : 0, 0);
-    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-        XV_ERROR("the graphics device was lost (0x{:08X}); a restart is needed",
-                 static_cast<unsigned>(hr));
+    if (FAILED(hr)) {
+        XV_ERROR("restore: Present failed (0x{:08X}), device 0x{:08X}",
+                 static_cast<unsigned>(hr), static_cast<unsigned>(device_->GetDeviceRemovedReason()));
     }
+    return hr;
 }
 
 } // namespace xv
