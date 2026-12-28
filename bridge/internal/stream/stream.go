@@ -193,7 +193,7 @@ func Open(cfg Config) (*Session, error) {
 		quality:    cfg.Quality,
 		frames:     make(chan *Frame, queueDepth),
 		done:       make(chan struct{}),
-		rdtFeed:    make(chan rdtMessage, feedDepth),
+		rdtFeed:    make(chan rdtMessage, rdtFeedDepth),
 		replyFeed:  make(chan reply, feedDepth),
 		Protocol:   client.Protocol(),
 		RemoteAddr: client.RemoteAddr().String(),
@@ -210,6 +210,12 @@ func Open(cfg Config) (*Session, error) {
 // enough for the handful a single request provokes, shallow enough that a
 // session nobody asks anything of costs nothing.
 const feedDepth = 8
+
+// rdtFeedDepth is deeper: a day's event index arrives as one page per message,
+// 17 of them for a busy day on a 2K Pro, often in a single burst. At
+// feedDepth, a burst kept only the first page and the last eight, so the
+// pages in between went missing, a different number on each read.
+const rdtFeedDepth = 128
 
 // deliverRDT takes the pump's output: whole messages for whoever is waiting,
 // commentary for the probes.
