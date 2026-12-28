@@ -12,6 +12,7 @@
 #include "app/App.h"
 #include "app/Theme.h"
 #include "cloud/Miot.h"
+#include "ui/Locale.h"
 
 namespace xv {
 namespace {
@@ -32,11 +33,11 @@ void drawProperty(App& app, CameraStream& stream, const MiotProperty& property,
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(property.label);
+    ImGui::TextUnformatted(i18n::tr(property.label));
     if (property.help != nullptr) {
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
-        ImGui::SetItemTooltip("%s", property.help);
+        ImGui::SetItemTooltip("%s", i18n::tr(property.help));
     }
 
     ImGui::TableSetColumnIndex(1);
@@ -57,11 +58,11 @@ void drawProperty(App& app, CameraStream& stream, const MiotProperty& property,
     case MiotType::Enum: {
         const int index = enumIndex(property, current.asInt());
         const char* preview = index >= 0 ? property.options[static_cast<size_t>(index)].label
-                                         : "Unknown";
-        if (ImGui::BeginCombo("##value", preview)) {
+                                         : i18n::tr("Unknown");
+        if (ImGui::BeginCombo("##value", i18n::tr(preview))) {
             for (const auto& option : property.options) {
                 const bool selected = option.value == current.asInt();
-                if (ImGui::Selectable(option.label, selected)) {
+                if (ImGui::Selectable(i18n::tr(option.label), selected)) {
                     app.writeSetting(stream, property, Json(option.value));
                 }
                 if (selected) {
@@ -137,7 +138,7 @@ void drawStorageSummary(const CameraStream& stream) {
                            ? 1.0f - static_cast<float>(freeBytes) / static_cast<float>(totalBytes)
                            : 0.0f;
 
-    ImGui::TextColored(theme::kMuted, "SD card");
+    ImGui::TextColored(theme::kMuted, i18n::tr("SD card"));
     ImGui::ProgressBar(std::clamp(used, 0.0f, 1.0f), ImVec2(-1, 0),
                        std::format("{} of {} used", ui::humanBytes(totalBytes - freeBytes),
                                    ui::humanBytes(totalBytes))
@@ -146,7 +147,7 @@ void drawStorageSummary(const CameraStream& stream) {
 }
 
 void drawActions(App& app, CameraStream& stream) {
-    ImGui::SeparatorText("Actions");
+    ImGui::SeparatorText(i18n::tr("Actions"));
 
     const bool busy = stream.miotTask.busy();
 
@@ -159,7 +160,7 @@ void drawActions(App& app, CameraStream& stream) {
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.55f, 0.20f, 0.20f, 1.0f));
         }
 
-        if (ImGui::Button(action.label, ImVec2(230, 0))) {
+        if (ImGui::Button(i18n::tr(action.label), ImVec2(230, 0))) {
             if (action.destructive) {
                 ImGui::OpenPopup("##confirm");
             } else {
@@ -174,22 +175,22 @@ void drawActions(App& app, CameraStream& stream) {
 
         if (action.help != nullptr) {
             ImGui::SameLine();
-            ImGui::TextColored(theme::kMuted, "%s", action.help);
+            ImGui::TextColored(theme::kMuted, "%s", i18n::tr(action.help));
         }
 
         if (ImGui::BeginPopupModal("##confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("%s", action.label);
+            ImGui::Text("%s", i18n::tr(action.label));
             ImGui::Dummy(ImVec2(0, 4));
             ImGui::TextColored(theme::kPending, "%s",
-                               action.help != nullptr ? action.help : "This cannot be undone.");
+                               action.help != nullptr ? i18n::tr(action.help) : i18n::tr("This cannot be undone."));
             ImGui::Dummy(ImVec2(0, 10));
 
-            if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+            if (ImGui::Button(i18n::tr("Cancel"), ImVec2(120, 0))) {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.20f, 0.20f, 1.0f));
-            if (ImGui::Button("Confirm", ImVec2(120, 0))) {
+            if (ImGui::Button(i18n::tr("Confirm"), ImVec2(120, 0))) {
                 app.invokeAction(stream, action);
                 ImGui::CloseCurrentPopup();
             }
@@ -211,7 +212,7 @@ void drawSettingsView(App& app) {
 
     if (streams.empty()) {
         const ImVec2 available = ImGui::GetContentRegionAvail();
-        ui::centeredNote("Add a camera first.", available.x, available.y);
+        ui::centeredNote(i18n::tr("Add a camera first."), available.x, available.y);
         ImGui::EndChild();
         ImGui::PopStyleVar();
         return;
@@ -226,7 +227,7 @@ void drawSettingsView(App& app) {
     CameraStream& stream = *streams[static_cast<size_t>(selected)];
 
     // --- Header ---
-    ImGui::TextColored(theme::kMuted, "Camera");
+    ImGui::TextColored(theme::kMuted, i18n::tr("Camera"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(320.0f);
     if (ImGui::BeginCombo("##camera", stream.config.label().c_str())) {
@@ -244,13 +245,13 @@ void drawSettingsView(App& app) {
 
     ImGui::SameLine();
     ImGui::BeginDisabled(stream.miotTask.busy());
-    if (ImGui::Button("Refresh")) {
+    if (ImGui::Button(i18n::tr("Refresh"))) {
         app.loadSettingsFor(stream);
     }
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Back to grid")) {
+    if (ImGui::Button(i18n::tr("Back to grid"))) {
         app.setScreen(Screen::Grid);
     }
 
@@ -273,10 +274,10 @@ void drawSettingsView(App& app) {
 
     if (!stream.miotError.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, theme::kFailed);
-        ImGui::TextWrapped("Could not complete settings operation: %s", stream.miotError.c_str());
+        ImGui::TextWrapped(i18n::tr("Could not complete settings operation: %s"), stream.miotError.c_str());
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0, 6));
-        if (ImGui::Button("Try again")) {
+        if (ImGui::Button(i18n::tr("Try again"))) {
             stream.miotError.clear();
             stream.miotLoaded = false;
             app.loadSettingsFor(stream);
@@ -288,7 +289,7 @@ void drawSettingsView(App& app) {
 
     if (!stream.miotLoaded) {
         const ImVec2 available = ImGui::GetContentRegionAvail();
-        ui::centeredNote("Reading settings from the camera...", available.x, available.y);
+        ui::centeredNote(i18n::tr("Reading settings from the camera..."), available.x, available.y);
         ImGui::EndChild();
         ImGui::PopStyleVar();
         return;
@@ -322,7 +323,7 @@ void drawSettingsView(App& app) {
             if (currentGroup == nullptr || std::string(currentGroup) != property.group) {
                 closeTable();
                 currentGroup = property.group;
-                ImGui::SeparatorText(currentGroup);
+                ImGui::SeparatorText(i18n::tr(currentGroup));
                 tableOpen = ImGui::BeginTable("##props", 2,
                                               ImGuiTableFlags_SizingStretchProp |
                                                   ImGuiTableFlags_RowBg);
@@ -341,7 +342,7 @@ void drawSettingsView(App& app) {
 
         if (currentGroup == nullptr) {
             ImGui::TextColored(theme::kMuted,
-                               "This camera did not report any of the settings this app knows about.");
+                               i18n::tr("This camera did not report any of the settings this app knows about."));
         }
 
         drawActions(app, stream);

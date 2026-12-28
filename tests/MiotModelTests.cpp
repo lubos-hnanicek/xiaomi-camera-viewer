@@ -90,6 +90,36 @@ int main() {
     assert(action(cameraActions("isa.camera.cw501d"), "sd-format")->siid == 4);
     assert(property(cameraProperties("isa.camera.500dh"), "box-switch") != nullptr);
 
+    {
+        // The 2K Pro PTZ has its own table: night vision counts 0 as on, the
+        // storage is in KB, and there is no pan-and-tilt service to list.
+        const auto& pro = cameraProperties("chuangmi.camera.021a04");
+        assert(!pro.empty());
+        const MiotProperty* night = property(pro, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(night->options.size() == 3 && night->options[0].value == 0 &&
+               std::string_view(night->options[0].label) == "On");
+        const MiotProperty* total = property(pro, "sd-total");
+        assert(total != nullptr && total->unit == MiotUnit::Kibibytes);
+        assert(property(pro, "hl-get-location") == nullptr);
+        assert(action(cameraActions("chuangmi.camera.021a04"), "sd-format") != nullptr);
+    }
+
+    {
+        // The EC3 has the 2K Pro's numbering without its tracking, and does
+        // list its card status.
+        const auto& ec3 = cameraProperties("chuangmi.camera.025b02");
+        const MiotProperty* night = property(ec3, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(std::string_view(night->options[0].label) == "On");
+        const MiotProperty* status = property(ec3, "sd-status");
+        assert(status != nullptr && status->siid == 4 && status->piid == 1 && !status->writable);
+        assert(property(ec3, "motion-tracking") == nullptr);
+        assert(property(ec3, "bluetooth-switch") == nullptr);
+        const MiotAction* format = action(cameraActions("chuangmi.camera.025b02"), "sd-format");
+        assert(format != nullptr && format->siid == 4 && format->aiid == 1);
+    }
+
     assert(cameraProperties("xiaomi.camera.unverified").empty());
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;

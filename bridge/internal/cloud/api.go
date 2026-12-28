@@ -221,6 +221,191 @@ func vendorName(i byte) string {
 	return fmt.Sprintf("%d", i)
 }
 
+// CameraEvent is one detection from the cloud's alarm event list.
+type CameraEvent struct {
+	Start    int64   // Unix seconds
+	Types    string  // "ObjectMotion", or several joined by ':'
+	Duration float64 // seconds of uploaded clip
+	// The lens on a two-lens camera, as its storage channel ("0", "10", or
+	// "1" and "11" for standard quality); empty when the list does not say.
+	Channel string
+}
+
+// businessBaseURL is the smart-camera business API host for a region. A
+// Taiwan account's camera data lives on the Singapore host; the tw prefix
+// does not resolve. Measured with a mijia.camera.v1 in 2026-12.
+func businessBaseURL(region string) string {
+	switch region {
+	case "tw":
+		return "https://sg.business.smartcamera.api.io.mi.com"
+	case "de", "i2", "ru", "sg", "us":
+		return "https://" + region + ".business.smartcamera.api.io.mi.com"
+	}
+	return "https://business.smartcamera.api.io.mi.com"
+}
+
+// CameraEvents lists the alarm events a camera uploaded between begin and end
+// (Unix seconds), as Mi Home's camera plugin reads them for its timeline. Only
+// motion detected while the camera's alarm is on, within its hours, is there.
+// Mi Home's plugins for the IMILAB EC3 (1002859) and EC6 Dual Pro (1018838)
+// read their timelines with this same request; the EC3's days before
+// CameraAlarmUpgrade come from DeviceMotionEvents instead.
+func (a *Account) CameraEvents(did, model string, begin, end int64) ([]CameraEvent, error) {
+	var events []CameraEvent
+	endMs := end * 1000
+	for page := 0; page < cameraEventPages; page++ {
+		params := fmt.Sprintf(
+			`{"did":"%s","model":"%s","eventType":"Default","beginTime":%d,"endTime":%d,"limit":40,"needMerge":true}`,
+			did, model, begin*1000, endMs)
+		body, err := a.cloud.RequestGet(businessBaseURL(a.Region), "/common/app/get/eventlist", params)
+		if err != nil {
+			return events, err
+		}
+
+		var v struct {
+			Code        int    `json:"code"`
+			Description string `json:"description"`
+			Data        struct {
+				Units []struct {
+					CreateTime int64           `json:"createTime"`
+					EventType  string          `json:"eventType"`
+					Duration   float64         `json:"duration"`
+					Channel    json.RawMessage `json:"channel"`
+				} `json:"thirdPartPlayUnits"`
+				NextTime   int64 `json:"nextTime"`
+				IsContinue bool  `json:"isContinue"`
+			} `json:"data"`
+		}
+		if err = json.Unmarshal(body, &v); err != nil {
+			return events, err
+		}
+		if v.Code != 0 {
+			return events, fmt.Errorf("xiaomi: event list: %s (%d)", v.Description, v.Code)
+		}
+		for _, u := range v.Data.Units {
+			events = append(events, CameraEvent{
+				Start:    u.CreateTime / 1000,
+				Types:    u.EventType,
+				Duration: u.Duration,
+				Channel:  eventChannel(u.Channel),
+			})
+		}
+		// The next page is asked for with the same begin and the end moved to
+		// nextTime, as the plugin does.
+		if !v.Data.IsContinue || v.Data.NextTime <= 0 || v.Data.NextTime >= endMs {
+			break
+		}
+		endMs = v.Data.NextTime
+	}
+	return events, nil
+}
+
+// eventChannel reads an event's lens, which the list may send as a string or
+// as a number, and gives "" when it sends neither.
+func eventChannel(raw json.RawMessage) string {
+	s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	if s == "null" {
+		return ""
+	}
+	return s
+}
+
+// cameraEventPages bounds the pages read for one span, 40 events each.
+const cameraEventPages = 50
+
+// CameraAlarmUpgrade reads when a camera's alarm events moved to the event
+// list (Unix seconds). Mi Home's plugin for the IMILAB EC3 (1002859) reads
+// days before it from the account's device data instead, with
+// DeviceMotionEvents, and the day it falls on from both sides of it. 0 means
+// every day is on the event list.
+func (a *Account) CameraAlarmUpgrade(did, model string) (int64, error) {
+	params := fmt.Sprintf(`{"did":"%s","model":"%s","region":"%s"}`, did, model,
+		alarmRegion(a.Region))
+	body, err := a.cloud.RequestGet(businessBaseURL(a.Region),
+		"/miot/camera/app/v2/get/alarmSwitch", params)
+	if err != nil {
+		return 0, err
+	}
+	var v struct {
+		Code        int    `json:"code"`
+		Description string `json:"description"`
+		Data        struct {
+			UpgradeTime int64 `json:"upgradeTime"`
+		} `json:"data"`
+	}
+	if err = json.Unmarshal(body, &v); err != nil {
+		return 0, err
+	}
+	if v.Code != 0 {
+		return 0, fmt.Errorf("xiaomi: alarm switch: %s (%d)", v.Description, v.Code)
+	}
+	return v.Data.UpgradeTime, nil
+}
+
+// alarmRegion is the region the plugin names in its smart-camera calls: "CN"
+// on the mainland servers and "US" everywhere else. The plugin goes by the
+// phone's language; the account's region says the same for the viewer.
+func alarmRegion(region string) string {
+	if region == "" || region == "cn" {
+		return "CN"
+	}
+	return "US"
+}
+
+// DeviceMotionEvents lists the motion events a camera kept in the account's
+// device data between begin and end (Unix seconds, both included), where Mi
+// Home's older alarm list reads them. They say only that something moved.
+func (a *Account) DeviceMotionEvents(did string, begin, end int64) ([]CameraEvent, error) {
+	var events []CameraEvent
+	for page := 0; page < cameraEventPages && end >= begin; page++ {
+		params := fmt.Sprintf(
+			`{"did":"%s","type":"event","key":"motion","time_start":%d,"time_end":%d,"limit":%d}`,
+			did, begin, end, deviceEventLimit)
+		res, err := a.request("/user/get_user_device_data", params)
+		if err != nil {
+			return events, err
+		}
+		found, oldest, err := parseDeviceEvents(res)
+		if err != nil {
+			return events, err
+		}
+		events = append(events, found...)
+		// Newest first, so the next page ends just before the oldest so far,
+		// as the plugin asks for it.
+		if len(found) < deviceEventLimit {
+			break
+		}
+		end = oldest - 1
+	}
+	return events, nil
+}
+
+// deviceEventLimit is the page size the plugin asks the device data for.
+const deviceEventLimit = 50
+
+// parseDeviceEvents reads one page of device data events and the oldest time
+// on it.
+func parseDeviceEvents(res []byte) ([]CameraEvent, int64, error) {
+	var items []struct {
+		Time int64 `json:"time"`
+	}
+	if err := json.Unmarshal(res, &items); err != nil {
+		return nil, 0, err
+	}
+	events := make([]CameraEvent, 0, len(items))
+	var oldest int64
+	for _, item := range items {
+		if item.Time <= 0 {
+			continue
+		}
+		events = append(events, CameraEvent{Start: item.Time, Types: "ObjectMotion"})
+		if oldest == 0 || item.Time < oldest {
+			oldest = item.Time
+		}
+	}
+	return events, oldest, nil
+}
+
 // WakeUp nudges a battery-powered camera or doorbell awake before connecting.
 func (a *Account) WakeUp(did string) error {
 	const params = `{"id":1,"method":"wakeup","params":{"video":"1"}}`

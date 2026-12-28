@@ -58,6 +58,51 @@ int main() {
     assert(supportsSdPlayback("isa.camera.hlc8a"));
     assert(!supportsSdPlayback("xiaomi.camera.unverified"));
 
+    // The 2K Pro PTZ is single-lens, channel 0, and played the way Mi Home's
+    // plugin plays it: over UDP (it offers nothing else), autoswitchtolive 0,
+    // starting inside a clip, and leaving by a media stop and start. The
+    // verified models keep the request they were verified with.
+    assert(xv::isPtz2kPro("chuangmi.camera.021a04"));
+    assert(!xv::isPtz2kPro("chuangmi.camera.021"));
+    assert(!isDualLens("chuangmi.camera.021a04"));
+    assert(sdRecordingChannel("chuangmi.camera.021a04", "") == 0);
+    assert(supportsSdPlayback("chuangmi.camera.021a04"));
+    assert(hasMotor("chuangmi.camera.021a04"));
+    assert(xv::ptzRepeatMs("chuangmi.camera.021a04") == 200);
+    assert(xv::ptzRepeatMs("isa.camera.hlc8a") == 300);
+    assert(xv::isEc3("chuangmi.camera.025b02"));
+    assert(!isDualLens("chuangmi.camera.025b02"));
+    assert(hasMotor("chuangmi.camera.025b02"));
+    assert(!xv::hasTilt("chuangmi.camera.025b02"));
+    assert(xv::hasTilt("chuangmi.camera.021a04"));
+    assert(!xv::hasTilt("xiaomi.camera.unverified"));
+    assert(supportsSdPlayback("chuangmi.camera.025b02"));
+    assert(sdRecordingChannel("chuangmi.camera.025b02", "") == 0);
+    {
+        const xv::SdPlaybackQuirks pro = xv::sdPlaybackQuirks("chuangmi.camera.021a04");
+        assert(pro.transport.empty());
+        assert(!pro.autoSwitchToLive);
+        assert(pro.seeksInClip);
+        assert(pro.resumeLiveOnStop);
+        assert(pro.eventKinds);
+        assert(pro.fastSpeeds);
+
+        // The EC3 gets the 2K Pro's request, but not its event
+        // index: Mi Home reads its detections from the cloud.
+        const xv::SdPlaybackQuirks ec3 = xv::sdPlaybackQuirks("chuangmi.camera.025b02");
+        assert(ec3.transport.empty());
+        assert(!ec3.autoSwitchToLive);
+        assert(ec3.seeksInClip && ec3.resumeLiveOnStop && ec3.fastSpeeds);
+        assert(!ec3.eventKinds && ec3.cloudEvents && ec3.knowsEventKinds());
+
+        const xv::SdPlaybackQuirks cw400 = xv::sdPlaybackQuirks("isa.camera.hlc8a");
+        assert(cw400.transport == "tcp");
+        assert(cw400.autoSwitchToLive);
+        assert(!cw400.seeksInClip);
+        assert(!cw400.resumeLiveOnStop);
+        assert(!cw400.fastSpeeds);
+    }
+
     assert(isC500("mxiang.camera.c500en"));
     assert(hasMotor("mxiang.camera.c500en"));
     assert(!hasMotor("xiaomi.camera.unverified"));

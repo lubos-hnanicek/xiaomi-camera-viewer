@@ -71,3 +71,58 @@ func TestCameraDevicesMergesSharedAndOwnedWithoutDuplicates(t *testing.T) {
 		t.Fatalf("camera order/results = %+v, want owned then shared", got)
 	}
 }
+
+func TestEventChannelTakesAStringOrANumber(t *testing.T) {
+	cases := map[string]string{`"10"`: "10", `0`: "0", `null`: "", ``: ""}
+	for in, want := range cases {
+		if got := eventChannel(json.RawMessage(in)); got != want {
+			t.Errorf("eventChannel(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestBusinessBaseURL(t *testing.T) {
+	cases := map[string]string{
+		"tw": "https://sg.business.smartcamera.api.io.mi.com",
+		"de": "https://de.business.smartcamera.api.io.mi.com",
+		"cn": "https://business.smartcamera.api.io.mi.com",
+		"":   "https://business.smartcamera.api.io.mi.com",
+	}
+	for region, want := range cases {
+		if got := businessBaseURL(region); got != want {
+			t.Errorf("businessBaseURL(%q) = %q, want %q", region, got, want)
+		}
+	}
+}
+
+func TestParseDeviceEventsReadsTimesAndTheOldest(t *testing.T) {
+	page := []byte(`[
+		{"uid":"1","did":"2","type":"event","key":"motion","value":"[\"a.mp4\",\"k\",\"a.jpg\",\"k\"]","time":1767000300},
+		{"uid":"1","did":"2","type":"event","key":"motion","value":"[]","time":1767000100},
+		{"uid":"1","did":"2","type":"event","key":"motion","value":"[]","time":0}
+	]`)
+	events, oldest, err := parseDeviceEvents(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].Start != 1767000300 || events[1].Start != 1767000100 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].Types != "ObjectMotion" {
+		t.Errorf("types = %q, want ObjectMotion", events[0].Types)
+	}
+	if oldest != 1767000100 {
+		t.Errorf("oldest = %d, want 1767000100", oldest)
+	}
+	if events, _, err := parseDeviceEvents([]byte(`[]`)); err != nil || len(events) != 0 {
+		t.Errorf("empty page = %+v, %v", events, err)
+	}
+}
+
+func TestAlarmRegionIsCNOnlyOnTheMainland(t *testing.T) {
+	for region, want := range map[string]string{"": "CN", "cn": "CN", "de": "US", "sg": "US", "us": "US"} {
+		if got := alarmRegion(region); got != want {
+			t.Errorf("alarmRegion(%q) = %q, want %q", region, got, want)
+		}
+	}
+}
