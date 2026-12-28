@@ -72,7 +72,10 @@ int main() {
     assert(xv::ptzRepeatMs("isa.camera.hlc8a") == 300);
     assert(xv::isEc3("chuangmi.camera.025b02"));
     assert(!isDualLens("chuangmi.camera.025b02"));
-    assert(!hasMotor("chuangmi.camera.025b02"));
+    assert(hasMotor("chuangmi.camera.025b02"));
+    assert(!xv::hasTilt("chuangmi.camera.025b02"));
+    assert(xv::hasTilt("chuangmi.camera.021a04"));
+    assert(!xv::hasTilt("xiaomi.camera.unverified"));
     assert(supportsSdPlayback("chuangmi.camera.025b02"));
     assert(sdRecordingChannel("chuangmi.camera.025b02", "") == 0);
     {
@@ -84,7 +87,7 @@ int main() {
         assert(pro.eventKinds);
         assert(pro.fastSpeeds);
 
-        // The EC3 is fixed and gets the 2K Pro's request, but not its event
+        // The EC3 gets the 2K Pro's request, but not its event
         // index: Mi Home reads its detections from the cloud.
         const xv::SdPlaybackQuirks ec3 = xv::sdPlaybackQuirks("chuangmi.camera.025b02");
         assert(ec3.transport.empty());

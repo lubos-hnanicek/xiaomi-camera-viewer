@@ -383,7 +383,7 @@ the event flag in the catalogue does: one real camera returned a catalogue of
 more than 26,000 clips and, for a single day, 492 detections. The request shapes
 match Mi Home's camera plugin.
 
-The IMILAB EC3 (`chuangmi.camera.025b02`), a fixed outdoor camera, is offered
+The IMILAB EC3 (`chuangmi.camera.025b02`), an outdoor camera that pans, is offered
 the same playback as the 2K Pro PTZ except the event index. Mi Home's plugin for
 it (1002859) sends the same request and goes back to live the same way, and the
 camera chose UDP in every session of the diagnostics in issue #19, where its
@@ -784,6 +784,10 @@ One command moves one fixed step and the motor stops on its own, so there is no
 stop command and holding a direction simply repeats the step. The camera reports
 where it ended up in its reply, which is how the mapping from each arrow to each
 motor was checked rather than assumed.
+
+The IMILAB EC3 only pans. Mi Home's plugin sends it the same payload with 1 and
+2 and has no up or down arrows for it, so its pad has left and right only and
+the Up and Down keys do nothing on it. It has not been tried on a camera yet.
 
 The 2K Pro PTZ takes the same payload and turns about 2 degrees per step. Holding
 a direction repeats the step every 200 ms on that model, the rate Mi Home uses,

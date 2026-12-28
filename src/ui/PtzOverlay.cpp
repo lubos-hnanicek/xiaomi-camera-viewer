@@ -74,6 +74,7 @@ struct Controls {
     // the pad because it belongs to the same question as the rest of it -- what
     // to do about what is on screen right now.
     bool arrows = false;   // this lens can be pointed
+    bool tilt = false;     // up and down as well as left and right
     bool recording = false;
     bool recordingLive = false; // a file is actually open, not just requested
     std::string recordingLabel;
@@ -106,6 +107,7 @@ Quick quickControl(const CameraStream& stream, const char* key) {
 Controls readControls(const App& app, const CameraStream& stream) {
     Controls controls;
     controls.arrows = stream.config.motorised();
+    controls.tilt = controls.arrows && hasTilt(stream.config.model);
 
     if (stream.worker) {
         const StreamWorker::Status status = stream.worker->status();
@@ -217,8 +219,9 @@ PadMetrics measurePad(const Controls& controls) {
     float content = 0.0f;
     int rows = 0;
     if (controls.arrows) {
-        content += arrow * 3.0f;
-        rows += 3;
+        const int arrowRows = controls.tilt ? 3 : 1;
+        content += arrow * static_cast<float>(arrowRows);
+        rows += arrowRows;
     }
     if (controls.unavailable) {
         content += text;
@@ -479,11 +482,13 @@ void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float widt
 
             std::string direction;
 
-            // Up
-            ImGui::Dummy(ImVec2(pad.arrow.x, 0));
-            ImGui::SameLine();
-            if (holdButton("^##up", buttonSize)) {
-                direction = "up";
+            // Up, on a camera that tilts
+            if (controls.tilt) {
+                ImGui::Dummy(ImVec2(pad.arrow.x, 0));
+                ImGui::SameLine();
+                if (holdButton("^##up", buttonSize)) {
+                    direction = "up";
+                }
             }
 
             // Left, centre, right
@@ -498,10 +503,12 @@ void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float widt
             }
 
             // Down
-            ImGui::Dummy(ImVec2(pad.arrow.x, 0));
-            ImGui::SameLine();
-            if (holdButton("v##down", buttonSize)) {
-                direction = "down";
+            if (controls.tilt) {
+                ImGui::Dummy(ImVec2(pad.arrow.x, 0));
+                ImGui::SameLine();
+                if (holdButton("v##down", buttonSize)) {
+                    direction = "down";
+                }
             }
 
             // The hold is renewed every frame rather than only on the first one.

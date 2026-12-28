@@ -82,8 +82,8 @@ struct CameraConfig {
 // sdPlaybackQuirks.
 [[nodiscard]] bool isPtz2kPro(const std::string& model);
 
-// IMILAB EC3 outdoor camera (chuangmi.camera.025b02). Fixed, single-lens and on
-// storage channel 0, with the same RDT catalogue. Mi Home's plugin for it
+// IMILAB EC3 outdoor camera (chuangmi.camera.025b02). Single-lens, on storage
+// channel 0 and turning left and right only, with the same RDT catalogue. Mi Home's plugin for it
 // (1002859) plays the card with the 2K Pro's request shape; see
 // sdPlaybackQuirks.
 [[nodiscard]] bool isEc3(const std::string& model);
@@ -135,6 +135,10 @@ struct SdPlaybackQuirks {
 // Models with a pan and tilt motor. Anything not listed is assumed fixed, so a
 // new motorised model shows no pad rather than a pad that does nothing.
 [[nodiscard]] bool hasMotor(const std::string& model);
+
+// Whether a motorised model also tilts. The IMILAB EC3 only pans, so its pad
+// and the Up and Down keys leave tilting out.
+[[nodiscard]] bool hasTilt(const std::string& model);
 
 // How often a held direction is sent again, in milliseconds. That sets the
 // panning speed. The 2K Pro turns about 2 degrees a step, so it is repeated

@@ -241,11 +241,19 @@ bool hasMotor(const std::string& model) {
            // MISS 0x112 measured on the 2K Pro PTZ: operation 1 turns the view
            // left and 2 right, each answered 0x113 with the new angle.
            isPtz2kPro(model) ||
+           // The IMILAB EC3 turns left and right only. Mi Home's plugin
+           // (1002859) sends it the same 0x112 {"operation": n}, 1 and 2, and
+           // leaves out the up and down arrows. Not yet measured.
+           isEc3(model) ||
            isC500(model) ||
            isCw700s(model) ||
            // Xiaomi identifies this as the motorized C302, but its MISS PTZ
            // command has not yet been verified against hardware.
            model == "xiaomi.camera.c302o";
+}
+
+bool hasTilt(const std::string& model) {
+    return hasMotor(model) && !isEc3(model);
 }
 
 int ptzRepeatMs(const std::string& model) {

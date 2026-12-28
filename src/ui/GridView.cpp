@@ -399,20 +399,22 @@ void handleKeys(App& app, size_t reachable) {
     // would outlive its stream.
     static int turning = -1;
 
+    const int wanted = app.selected(); // Tab may have just moved it
+    const bool movable = wanted >= 0 && wanted < static_cast<int>(streams.size()) &&
+                         streams[static_cast<size_t>(wanted)]->config.motorised();
+    // Up and Down only for a camera that tilts; one that only pans ignores them.
+    const bool tilts = movable && hasTilt(streams[static_cast<size_t>(wanted)]->config.model);
+
     const char* direction = nullptr;
-    if (ImGui::IsKeyDown(ImGuiKey_UpArrow)) {
+    if (tilts && ImGui::IsKeyDown(ImGuiKey_UpArrow)) {
         direction = "up";
-    } else if (ImGui::IsKeyDown(ImGuiKey_DownArrow)) {
+    } else if (tilts && ImGui::IsKeyDown(ImGuiKey_DownArrow)) {
         direction = "down";
     } else if (ImGui::IsKeyDown(ImGuiKey_LeftArrow)) {
         direction = "left";
     } else if (ImGui::IsKeyDown(ImGuiKey_RightArrow)) {
         direction = "right";
     }
-
-    const int wanted = app.selected(); // Tab may have just moved it
-    const bool movable = wanted >= 0 && wanted < static_cast<int>(streams.size()) &&
-                         streams[static_cast<size_t>(wanted)]->config.motorised();
 
     // Let go of the camera that was turning as soon as the keys stop asking for
     // it, or the moment Tab moves on to another one.
