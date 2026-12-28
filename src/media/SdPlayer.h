@@ -58,6 +58,16 @@ struct SdClip {
     [[nodiscard]] bool hasEvent() const { return event || kind != kSdKindNone; }
 };
 
+// One detection from the event index: the second it happened and its kind.
+struct SdEvent {
+    int64_t at = 0; // Unix seconds
+    int32_t kind = kSdKindPlain;
+};
+
+// Detections closer together than this belong to one run -- one person
+// walking through, say -- which is what jumping between events steps over.
+inline constexpr int64_t kSdEventRunGap = 30;
+
 enum class SdState {
     Idle,
     Connecting,
@@ -185,6 +195,17 @@ public:
     // nowhere to go.
     int64_t skipClip(int delta);
 
+    // Detections from the event index between from and to (inclusive), oldest
+    // first. Empty on a camera without one, or before its days are read.
+    [[nodiscard]] std::vector<SdEvent> events(int64_t from, int64_t to) const;
+    // The first detection in from..to, or zero.
+    [[nodiscard]] int64_t firstEvent(int64_t from, int64_t to) const;
+    // Where the next run of detections after `at` starts, or the run before
+    // it, or zero if there is none. A run that began only moments before `at`
+    // counts as the current one, so going back from it reaches the one before.
+    [[nodiscard]] int64_t nextEventRun(int64_t at) const;
+    [[nodiscard]] int64_t previousEventRun(int64_t at) const;
+
     // Downloads these clips as the camera stored them (MP4) into directory.
     // Returns at once; watch status().saveMessage for progress. The clips come
     // from this tile's own channel, so a second lens saves its own picture.
@@ -267,6 +288,8 @@ private:
 
     mutable std::mutex clipsMutex_;
     std::vector<SdClip> clips_;
+    // Every detection read so far, oldest first; guarded by clipsMutex_.
+    std::vector<SdEvent> events_;
 
     std::mutex frameMutex_;
     AVFrame* pendingFrame_ = nullptr;

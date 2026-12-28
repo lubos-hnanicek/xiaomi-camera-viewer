@@ -223,8 +223,12 @@ ImVec4 hexColor(uint32_t rgb) {
                   (rgb & 0xFF) / 255.0f, 1.0f);
 }
 
-KindLabel kindLabel(const SdClip& clip) {
-    switch (clip.kind) {
+// How far before a detection playback starts when jumping to it, so the
+// thing that moved is seen arriving rather than already there.
+constexpr int64_t kEventLeadIn = 3;
+
+KindLabel kindLabel(int32_t kind, bool plainEvent) {
+    switch (kind) {
     case kSdKindMotion: return {i18n::tr("Motion"), hexColor(0xFDC541)};
     case kSdKindPerson: return {i18n::tr("Person moving"), hexColor(0x44CECA)};
     case kSdKindCat:
@@ -236,12 +240,16 @@ KindLabel kindLabel(const SdClip& clip) {
     case kSdKindAbnormalSound:
     case kSdKindLoudSound: return {i18n::tr("Abnormal sound"), hexColor(0xF29E60)};
     case kSdKindNone:
-        if (!clip.event) {
+        if (!plainEvent) {
             return {};
         }
         [[fallthrough]];
     default: return {i18n::tr("Event"), theme::kAccent};
     }
+}
+
+KindLabel kindLabel(const SdClip& clip) {
+    return kindLabel(clip.kind, clip.event);
 }
 
 const char* stateLabel(const SdPlayer::Status& status) {
@@ -539,12 +547,40 @@ int64_t drawBrowser(App& app, float height) {
                         state.selected.insert(clip.start);
                         state.selectAnchor = clip.start;
                         chosen = clip.start;
+                        // Straight to what was detected, where the camera can
+                        // start inside a clip; a minute is long to search by eye.
+                        if (app.sdPlayer().seeksInClip()) {
+                            const int64_t first = app.sdPlayer().firstEvent(clip.start, clip.end() - 1);
+                            if (first > 0) {
+                                chosen = std::max(clip.start, first - kEventLeadIn);
+                            }
+                        }
                     }
                 }
                 if (playing) {
                     ImGui::PopStyleColor();
                 }
                 const bool rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+                if (kind.text != nullptr && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                    const std::vector<SdEvent> found = app.sdPlayer().events(clip.start, clip.end() - 1);
+                    if (!found.empty()) {
+                        constexpr size_t kListed = 12;
+                        ImGui::BeginTooltip();
+                        for (size_t i = 0; i < found.size() && i < kListed; ++i) {
+                            const KindLabel what = kindLabel(found[i].kind, true);
+                            ImGui::TextUnformatted(formatLocal(clock.toLocal(found[i].at), "minute").c_str());
+                            ImGui::SameLine();
+                            ImGui::TextColored(what.color, "%s", what.text);
+                        }
+                        if (found.size() > kListed) {
+                            ImGui::TextDisabled(i18n::tr("and %zu more"), found.size() - kListed);
+                        }
+                        if (app.sdPlayer().seeksInClip()) {
+                            ImGui::TextDisabled("%s", i18n::tr("Clicking plays from just before the first one."));
+                        }
+                        ImGui::EndTooltip();
+                    }
+                }
                 if (kind.text != nullptr) {
                     // Drawn over the row rather than inside its label, so the
                     // kind can carry its own colour.
@@ -778,6 +814,61 @@ SdGoToState& sdGoToState() {
     return state;
 }
 
+// Plays from just before the next (direction > 0) or previous run of
+// detections, measured from the moment on screen -- or from the selected day's
+// start or end when nothing has played yet. Returns false if there is none.
+bool jumpToEventRun(App& app, int direction) {
+    SdPlayer& player = app.sdPlayer();
+    const SdPlayer::Status status = player.status();
+    int64_t at = status.position > 0 ? status.position : status.requested;
+    if (at <= 0) {
+        int64_t begin = 0;
+        int64_t end = 0;
+        if (!dayRange(browser(), begin, end)) {
+            return false;
+        }
+        at = direction > 0 ? begin - kSdEventRunGap : end + kSdEventRunGap;
+    }
+    const int64_t run = direction > 0 ? player.nextEventRun(at) : player.previousEventRun(at);
+    if (run <= 0) {
+        return false;
+    }
+    const int64_t target = run - kEventLeadIn;
+    player.play(target);
+    revealInstant(browser(), target);
+    return true;
+}
+
+// Marks each detection on the day's slider, drawn just after it, in the kind's
+// colour. The positions follow ImGui's own mapping of value to grab position.
+void drawEventMarks(App& app, int64_t begin, int64_t end) {
+    if (end <= begin) {
+        return;
+    }
+    const std::vector<SdEvent> marks = app.sdPlayer().events(begin, end);
+    if (marks.empty()) {
+        return;
+    }
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    constexpr float kGrabPadding = 2.0f; // ImGui's slider inset
+    const float grab = ImGui::GetStyle().GrabMinSize;
+    const float usable = (max.x - min.x) - kGrabPadding * 2.0f - grab;
+    if (usable <= 0.0f) {
+        return;
+    }
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const float top = min.y + (max.y - min.y) * 0.55f;
+    const float bottom = max.y - 2.0f;
+    const double range = static_cast<double>(end - begin);
+    for (const SdEvent& mark : marks) {
+        const float x = min.x + kGrabPadding + grab * 0.5f +
+                        static_cast<float>(static_cast<double>(mark.at - begin) / range) * usable;
+        draw->AddRectFilled(ImVec2(x - 1.0f, top), ImVec2(x + 1.0f, bottom),
+                            ImGui::GetColorU32(kindLabel(mark.kind, true).color));
+    }
+}
+
 void handleSeekKeys(App& app) {
     if (ImGui::GetIO().WantTextInput ||
         ImGui::IsPopupOpen(nullptr,
@@ -789,6 +880,17 @@ void handleSeekKeys(App& app) {
     // Space holds and carries on, as in the recording player.
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && app.sdPlayer().seeksInClip()) {
         app.sdPlayer().togglePause();
+        return;
+    }
+
+    // Ctrl jumps between runs of detections, on a camera that keeps an event
+    // index and can start playback inside a clip.
+    if (ImGui::GetIO().KeyCtrl && app.sdPlayer().seeksInClip()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) {
+            jumpToEventRun(app, -1);
+        } else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) {
+            jumpToEventRun(app, 1);
+        }
         return;
     }
 
@@ -948,6 +1050,23 @@ void drawSeekBar(App& app) {
                 }
             }
             ImGui::EndDisabled();
+
+            if (sdPlaybackQuirks(app.sdPlayer().camera().model).eventKinds) {
+                ImGui::SameLine();
+                ImGui::Dummy(ImVec2(8.0f, 0.0f));
+                ImGui::SameLine();
+                if (ImGui::Button(i18n::tr("Previous event"))) {
+                    jumpToEventRun(app, -1);
+                }
+                ImGui::SetItemTooltip("%s", i18n::tr("Plays from just before the detections before this "
+                                                     "moment (Ctrl+Left)."));
+                ImGui::SameLine();
+                if (ImGui::Button(i18n::tr("Next event"))) {
+                    jumpToEventRun(app, 1);
+                }
+                ImGui::SetItemTooltip("%s", i18n::tr("Plays from just before the next detections "
+                                                     "(Ctrl+Right)."));
+            }
         }
         ImGui::EndDisabled();
         if (goTo.invalid) {
@@ -978,6 +1097,9 @@ void drawSeekBar(App& app) {
             seeking.dragging = false;
             app.sdPlayer().play(position);
             revealInstant(state, position);
+        }
+        if (haveRange) {
+            drawEventMarks(app, begin, end);
         }
         ImGui::SetItemTooltip(
             "%s", app.sdPlayer().seeksInClip()
