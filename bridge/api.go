@@ -634,6 +634,8 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 		Speed            int   `json:"speed"`
 		Day              string `json:"day"`
 		Raw              bool   `json:"raw"`
+		// The zoom for the zoom method, in tenths: 10 is 1x.
+		Value int `json:"value"`
 	}
 	if err := json.Unmarshal(request, &req); err != nil {
 		return errResponse(err)
@@ -753,6 +755,14 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 	// until stopped, so there is no matching ptz.stop.
 	case "ptz.step":
 		if err := s.Step(req.Direction); err != nil {
+			return errResponse(err)
+		}
+		return okResponse(nil)
+
+	// The zoom of a hybrid-zoom camera, in tenths. The camera moves to its
+	// telephoto sensor by itself as the zoom passes the point where it changes.
+	case "zoom":
+		if err := s.Zoom(req.Value); err != nil {
 			return errResponse(err)
 		}
 		return okResponse(nil)

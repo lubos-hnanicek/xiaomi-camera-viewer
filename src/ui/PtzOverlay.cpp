@@ -44,6 +44,14 @@ constexpr const char* kRecordLabel = "Record";
 constexpr const char* kStopLabel = "Stop";
 constexpr const char* kListenLabel = "Listen";
 constexpr const char* kMuteLabel = "Mute";
+constexpr const char* kZoomOutLabel = "-";
+constexpr const char* kZoomInLabel = "+";
+constexpr const char* kWideLabel = "1x";
+constexpr const char* kTeleLabel = "2.8x";
+
+// The zoom steps the - and + buttons move between, in tenths. One of them is
+// where a hybrid-zoom camera moves to its telephoto sensor.
+constexpr int kZoomSteps[] = {10, 15, 20, kTelephotoZoom, 40, 60, 90};
 
 // Draws an arrow button that reports being held rather than clicked. The camera
 // moves one step per command, so the worker repeats it for as long as this stays
@@ -85,6 +93,11 @@ struct Controls {
     bool listening = false;
     std::string audioFormat; // what the camera sends, empty until it sends any
     std::string audioError;  // why there is no sound, about the PC's speakers
+
+    // A hybrid-zoom camera's zoom, in tenths, and how far it goes; 0 when the
+    // camera has no zoom. Local like listening: the worker holds it.
+    int zoom = 0;
+    int zoomMax = 0;
 };
 
 Quick quickControl(const CameraStream& stream, const char* key) {
@@ -142,6 +155,10 @@ Controls readControls(const App& app, const CameraStream& stream) {
     controls.alarm = quickControl(stream, kAlarmKey);
     controls.light = quickControl(stream, kLightKey);
     controls.night = quickControl(stream, kNightKey);
+    controls.zoomMax = cameraZoomMax(stream.config.model);
+    if (stream.worker) {
+        controls.zoom = stream.worker->zoom();
+    }
     return controls;
 }
 
@@ -159,6 +176,7 @@ struct PadMetrics {
     ImVec2 segment;
     ImVec2 record;
     ImVec2 listen;
+    ImVec2 zoom;
     ImVec2 size;
 };
 
@@ -213,6 +231,13 @@ PadMetrics measurePad(const Controls& controls) {
                                    m.spacing.x * static_cast<float>(segments - 1));
     }
 
+    const bool zoom = controls.zoomMax > 0;
+    if (zoom) {
+        const float button = std::max({buttonWidthFor(kZoomOutLabel), buttonWidthFor(kZoomInLabel),
+                                       buttonWidthFor(kWideLabel), buttonWidthFor(kTeleLabel)});
+        width = std::max(width, button * 4.0f + m.spacing.x * 3.0f);
+    }
+
     // Stacked down the pad, with one spacing between each neighbouring pair.
     float content = 0.0f;
     int rows = 0;
@@ -232,6 +257,10 @@ PadMetrics measurePad(const Controls& controls) {
         content += text + frame; // the "Night vision" label and its buttons
         rows += 2;
     }
+    if (zoom) {
+        content += text + frame; // the zoom readout and its buttons
+        rows += 2;
+    }
     content += frame; // the record and listen buttons, which every camera has
     rows += 1;
     if (!controls.recordingLabel.empty()) {
@@ -241,6 +270,7 @@ PadMetrics measurePad(const Controls& controls) {
     content += m.spacing.y * static_cast<float>(std::max(rows - 1, 0));
 
     m.toggle = ImVec2((width - m.spacing.x) * 0.5f, frame);
+    m.zoom = ImVec2((width - m.spacing.x * 3.0f) * 0.25f, frame);
     if (segments > 0) {
         m.segment = ImVec2(
             (width - m.spacing.x * static_cast<float>(segments - 1)) / static_cast<float>(segments),
@@ -341,6 +371,56 @@ void drawListenControl(App& app, CameraStream& stream, const PadMetrics& pad,
         ImGui::SetItemTooltip(i18n::tr("Hear this camera (%s). Only one camera plays at a time."),
                               controls.audioFormat.c_str());
     }
+}
+
+// The zoom of a hybrid-zoom camera. Not a MIoT setting: it goes to the camera
+// over the stream, so it works whether or not the settings could be read.
+void drawZoomControl(CameraStream& stream, const PadMetrics& pad, const Controls& controls) {
+    if (controls.zoomMax <= 0 || !stream.worker) {
+        return;
+    }
+
+    const int current = controls.zoom;
+    ImGui::TextColored(theme::kMuted, i18n::tr("Zoom %d.%dx"), current / 10, current % 10);
+
+    int out = kZoomSteps[0];
+    int in = controls.zoomMax;
+    for (const int step : kZoomSteps) {
+        if (step < current) {
+            out = step;
+        }
+    }
+    for (const int step : kZoomSteps) {
+        if (step > current && step <= controls.zoomMax) {
+            in = step;
+            break;
+        }
+    }
+
+    ImGui::BeginDisabled(current <= kZoomSteps[0]);
+    if (ImGui::Button(kZoomOutLabel, pad.zoom)) {
+        stream.worker->setZoom(out);
+    }
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    if (litButton(kWideLabel, current == kZoomSteps[0], pad.zoom, theme::kAccent)) {
+        stream.worker->setZoom(kZoomSteps[0]);
+    }
+    ImGui::SetItemTooltip("%s", i18n::tr("Wide lens"));
+
+    ImGui::SameLine();
+    if (litButton(kTeleLabel, current == kTelephotoZoom, pad.zoom, theme::kAccent)) {
+        stream.worker->setZoom(kTelephotoZoom);
+    }
+    ImGui::SetItemTooltip("%s", i18n::tr("From 2.8x the camera uses its telephoto lens"));
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(current >= controls.zoomMax);
+    if (ImGui::Button(kZoomInLabel, pad.zoom)) {
+        stream.worker->setZoom(in);
+    }
+    ImGui::EndDisabled();
 }
 
 void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
@@ -528,6 +608,7 @@ void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float widt
         }
 
         drawQuickControls(app, stream, pad, controls);
+        drawZoomControl(stream, pad, controls);
         drawRecordControl(app, stream, pad, controls);
     }
     ImGui::EndChild();

@@ -94,9 +94,9 @@ func TestIsDualLensModel(t *testing.T) {
 		{"mxiang.camera.c500os", true},
 		{"vendor.camera.CW500", true},
 		{"isa.camera.hlc8a", false},
-		// CW700S uses two focal lengths for one hybrid-zoom view. Do not put it
-		// through the CW500 independent-channel and packet-tag path without a
-		// hardware capture proving that it exposes both feeds that way.
+		// CW700S uses two focal lengths for one hybrid-zoom view: a capture
+		// (#19) shows one video lane, also while zoomed onto the telephoto, so
+		// it does not go through the CW500 independent-channel path.
 		{"isa.camera.700sa", false},
 		{"chuangmi.camera.046c04", false},
 	}

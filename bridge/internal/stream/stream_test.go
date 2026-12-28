@@ -454,3 +454,16 @@ func TestSharedSessionLeavesTheDeadlineToTheConnection(t *testing.T) {
 	session.setPaused(false)
 	session.setPaused(true)
 }
+
+func TestZoomOutsideTheRangeIsRefused(t *testing.T) {
+	// Refused before anything is sent, so a session with no client is enough.
+	session := &Session{}
+	for _, tenths := range []int{0, ZoomMin - 1, ZoomMax + 1} {
+		if err := session.Zoom(tenths); err == nil {
+			t.Errorf("Zoom(%d) was accepted", tenths)
+		}
+	}
+	if session.zoom.Load() != 0 {
+		t.Fatal("a refused zoom must not be remembered")
+	}
+}
