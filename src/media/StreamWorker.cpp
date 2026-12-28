@@ -238,6 +238,12 @@ bool StreamWorker::session(D3D11Context& gpu) {
 
     setCurrentStream(stream);
 
+    // A new session starts at whatever zoom the camera was left at, so the one
+    // the user chose is set again; Close puts the camera back to 1x.
+    if (cameraZoomMax(camera_.model) > 0) {
+        requestZoom();
+    }
+
     std::optional<std::filesystem::path> rawCapturePath = std::move(rawCapturePath_);
     rawCapturePath_.reset();
     const auto rawCaptureDeadline = rawCaptureDeadline_;
@@ -555,6 +561,19 @@ void StreamWorker::holdPtz(const std::string& direction) {
     ptzSignal_.notify_one();
 }
 
+void StreamWorker::setZoom(int tenths) {
+    zoomWanted_.store(tenths, std::memory_order_release);
+    requestZoom();
+}
+
+void StreamWorker::requestZoom() {
+    {
+        std::scoped_lock lock(ptzMutex_);
+        zoomDirty_.store(true, std::memory_order_release);
+    }
+    ptzSignal_.notify_all();
+}
+
 void StreamWorker::releasePtz() {
     {
         std::scoped_lock lock(ptzMutex_);
@@ -579,28 +598,38 @@ void StreamWorker::ptzLoop() {
     // How often a held direction is repeated. One step is a few degrees, so this
     // sets the panning speed: short enough to feel continuous, long enough that a
     // brief tap nudges the lens instead of throwing it across the room.
-    constexpr auto kStepInterval = std::chrono::milliseconds(300);
+    const auto kStepInterval = std::chrono::milliseconds(ptzRepeatMs(camera_.model));
 
     while (!stopping_.load(std::memory_order_acquire)) {
         std::string direction;
+        bool zoom = false;
 
         {
             std::unique_lock lock(ptzMutex_);
             ptzSignal_.wait(lock, [this] {
-                return !ptzHeld_.empty() || stopping_.load(std::memory_order_acquire);
+                return !ptzHeld_.empty() || zoomDirty_.load(std::memory_order_acquire) ||
+                       stopping_.load(std::memory_order_acquire);
             });
 
             if (stopping_.load(std::memory_order_acquire)) {
                 return;
             }
 
+            zoom = zoomDirty_.exchange(false, std::memory_order_acq_rel);
+
             // A hold nobody has renewed lately belongs to a pad that is no longer
             // on screen to release it.
-            if (std::chrono::steady_clock::now() > ptzHeldUntil_) {
+            if (!ptzHeld_.empty() && std::chrono::steady_clock::now() > ptzHeldUntil_) {
                 ptzHeld_.clear();
-                continue;
             }
             direction = ptzHeld_;
+        }
+
+        if (zoom) {
+            sendZoom(zoomWanted_.load(std::memory_order_acquire));
+        }
+        if (direction.empty()) {
+            continue;
         }
 
         sendPtzStep(direction);
@@ -609,7 +638,8 @@ void StreamWorker::ptzLoop() {
         // moves to another direction, so the pad stays responsive.
         std::unique_lock lock(ptzMutex_);
         ptzSignal_.wait_for(lock, kStepInterval, [this, &direction] {
-            return ptzHeld_ != direction || stopping_.load(std::memory_order_acquire);
+            return ptzHeld_ != direction || zoomDirty_.load(std::memory_order_acquire) ||
+                   stopping_.load(std::memory_order_acquire);
         });
     }
 }
@@ -901,6 +931,24 @@ void StreamWorker::sendPtzStep(const std::string& direction) {
     }
 
     XV_DEBUG("{}: pan/tilt step {}", camera_.label(), direction);
+}
+
+void StreamWorker::sendZoom(int tenths) {
+    std::scoped_lock lock(streamMutex_);
+    if (currentStream_ == nullptr) {
+        return; // between sessions; the next session sends it
+    }
+
+    const Json response = Bridge::instance().streamCommand(
+        currentStream_, Json{{"method", "zoom"}, {"value", tenths}});
+
+    if (!responseOk(response)) {
+        XV_WARN("{}: zoom to {}.{}x failed: {}", camera_.label(), tenths / 10, tenths % 10,
+                responseError(response));
+        return;
+    }
+
+    XV_INFO("{}: zoom {}.{}x", camera_.label(), tenths / 10, tenths % 10);
 }
 
 } // namespace xv

@@ -42,8 +42,8 @@ func TestResolveQuality(t *testing.T) {
 
 		// No hardware profile sweep has been published for the CW700S. Keep the
 		// ordinary MISS default until scripts/probe-quality.ps1 can measure one.
-		{"cw700s hd", Model700SA, "hd", "2"},
-		{"cw700s default", Model700SA, "", "2"},
+		{"cw700s hd", Model700SA, "hd", "5"},
+		{"cw700s default", Model700SA, "", "5"},
 
 		// sd and auto are not model specific, even for the odd models.
 		{"cw400a sd", ModelHLC8A, "sd", "1"},
@@ -127,5 +127,12 @@ func TestMediaStartBody(t *testing.T) {
 				t.Errorf("mediaStartBody() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestZoomBody(t *testing.T) {
+	// Measured on a CW700S (#19): this is what Mi Home's plugin sends for 2.8x.
+	if got := zoomBody(28); got != `{"value":28}` {
+		t.Fatalf("zoomBody(28) = %q", got)
 	}
 }

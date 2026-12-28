@@ -8,6 +8,7 @@
 
 #include "app/App.h"
 #include "app/Theme.h"
+#include "ui/Locale.h"
 
 namespace xv {
 namespace {
@@ -69,12 +70,12 @@ void drawLoginView(App& app) {
     if (ImGui::BeginChild("##login", ImVec2(kCardWidth, 0), ImGuiChildFlags_AutoResizeY |
                                                                 ImGuiChildFlags_Borders)) {
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.5f);
-        ImGui::TextUnformatted("Sign in to Mi Home");
+        ImGui::TextUnformatted(i18n::tr("Sign in to Mi Home"));
         ImGui::PopFont();
 
         ImGui::TextColored(theme::kMuted,
-                           "Your cameras are reachable on the local network, but Xiaomi\n"
-                           "only hands out the stream keys to a signed-in account.");
+                           i18n::tr("Your cameras are reachable on the local network, but Xiaomi\n"
+                           "only hands out the stream keys to a signed-in account."));
         ImGui::Dummy(ImVec2(0, 8));
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 8));
@@ -83,22 +84,22 @@ void drawLoginView(App& app) {
         ImGui::BeginDisabled(busy);
 
         if (!state.needCaptcha && !state.needVerify) {
-            ImGui::TextUnformatted("Mi account");
+            ImGui::TextUnformatted(i18n::tr("Mi account"));
             textField<256>("##username", state.username);
-            ImGui::TextColored(theme::kMuted, "Email, phone number, or numeric Mi account ID");
+            ImGui::TextColored(theme::kMuted, i18n::tr("Email, phone number, or numeric Mi account ID"));
 
             ImGui::Dummy(ImVec2(0, 6));
-            ImGui::TextUnformatted("Password");
+            ImGui::TextUnformatted(i18n::tr("Password"));
             textField<256>("##password", state.password, ImGuiInputTextFlags_Password);
 
             ImGui::Dummy(ImVec2(0, 6));
-            ImGui::TextUnformatted("Server region");
+            ImGui::TextUnformatted(i18n::tr("Server region"));
             int region = regionIndex(app.config().account.region);
             ImGui::SetNextItemWidth(-1.0f);
-            if (ImGui::BeginCombo("##region", kRegions[static_cast<size_t>(region)].label)) {
+            if (ImGui::BeginCombo("##region", i18n::tr(kRegions[static_cast<size_t>(region)].label))) {
                 for (size_t i = 0; i < kRegions.size(); ++i) {
                     const bool selected = region == static_cast<int>(i);
-                    if (ImGui::Selectable(kRegions[i].label, selected)) {
+                    if (ImGui::Selectable(i18n::tr(kRegions[i].label), selected)) {
                         region = static_cast<int>(i);
                         app.config().account.region = kRegions[i].code;
                     }
@@ -109,35 +110,35 @@ void drawLoginView(App& app) {
                 ImGui::EndCombo();
             }
             ImGui::TextColored(theme::kMuted,
-                               "Must match the region the Mi Home app uses for these cameras.");
+                               i18n::tr("Must match the region the Mi Home app uses for these cameras."));
 
             ImGui::Dummy(ImVec2(0, 12));
 
             const bool canSubmit = !state.username.empty() && !state.password.empty();
             ImGui::BeginDisabled(!canSubmit);
-            if (ImGui::Button("Sign in", ImVec2(-1, 0))) {
+            if (ImGui::Button(i18n::tr("Sign in"), ImVec2(-1, 0))) {
                 app.beginLogin(state.username, state.password, app.config().account.region);
             }
             ImGui::EndDisabled();
 
         } else if (state.needCaptcha) {
-            ImGui::TextUnformatted("Xiaomi wants a captcha for this sign-in.");
+            ImGui::TextUnformatted(i18n::tr("Xiaomi wants a captcha for this sign-in."));
             ImGui::Dummy(ImVec2(0, 8));
 
             if (ID3D11ShaderResourceView* captcha = app.captchaTexture()) {
                 ImGui::Image(reinterpret_cast<ImTextureID>(captcha), ImVec2(200, 70));
             } else {
-                ImGui::TextColored(theme::kFailed, "The captcha image could not be displayed.");
+                ImGui::TextColored(theme::kFailed, i18n::tr("The captcha image could not be displayed."));
             }
 
             ImGui::Dummy(ImVec2(0, 8));
-            ImGui::TextUnformatted("Characters shown above");
+            ImGui::TextUnformatted(i18n::tr("Characters shown above"));
             textField<64>("##captcha", state.captchaCode,
                           ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_AutoSelectAll);
 
             ImGui::Dummy(ImVec2(0, 12));
             ImGui::BeginDisabled(state.captchaCode.empty());
-            if (ImGui::Button("Continue", ImVec2(-1, 0))) {
+            if (ImGui::Button(i18n::tr("Continue"), ImVec2(-1, 0))) {
                 app.submitCaptcha(state.captchaCode);
             }
             ImGui::EndDisabled();
@@ -145,13 +146,13 @@ void drawLoginView(App& app) {
         } else {
             ImGui::TextWrapped("%s", state.status.c_str());
             ImGui::Dummy(ImVec2(0, 8));
-            ImGui::TextUnformatted("Verification code");
+            ImGui::TextUnformatted(i18n::tr("Verification code"));
             textField<64>("##verify", state.verifyTicket,
                           ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_AutoSelectAll);
 
             ImGui::Dummy(ImVec2(0, 12));
             ImGui::BeginDisabled(state.verifyTicket.empty());
-            if (ImGui::Button("Verify", ImVec2(-1, 0))) {
+            if (ImGui::Button(i18n::tr("Verify"), ImVec2(-1, 0))) {
                 app.submitVerify(state.verifyTicket);
             }
             ImGui::EndDisabled();
@@ -161,7 +162,7 @@ void drawLoginView(App& app) {
 
         if (state.needCaptcha || state.needVerify) {
             ImGui::Dummy(ImVec2(0, 4));
-            if (ImGui::SmallButton("Start over")) {
+            if (ImGui::SmallButton(i18n::tr("Start over"))) {
                 state.needCaptcha = false;
                 state.needVerify = false;
                 state.error.clear();

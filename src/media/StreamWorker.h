@@ -121,6 +121,12 @@ public:
     void holdPtz(const std::string& direction);
     void releasePtz();
 
+    // Sets the zoom of a hybrid-zoom camera, in tenths (10 is 1x). Sent on the
+    // PTZ thread like a pan/tilt step, and sent again on every new session, so
+    // a reconnect keeps the zoom the user chose.
+    void setZoom(int tenths);
+    [[nodiscard]] int zoom() const { return zoomWanted_.load(std::memory_order_acquire); }
+
     // Asks for the stream to be written to a file under `directory`.
     //
     // Recording starts at the next keyframe, so the request is a wish rather
@@ -162,6 +168,9 @@ private:
 
     void ptzLoop();
     void sendPtzStep(const std::string& direction);
+    void sendZoom(int tenths);
+    // Has the PTZ thread send the wanted zoom.
+    void requestZoom();
     void setCurrentStream(Bridge::Stream stream);
 
     // Everything one audio access unit is used for: remembering the format,
@@ -213,6 +222,10 @@ private:
     // hold expires unless it is renewed.
     std::string ptzHeld_;
     std::chrono::steady_clock::time_point ptzHeldUntil_{};
+    // The zoom the user wants, in tenths, and whether the PTZ thread still has
+    // to send it.
+    std::atomic<int> zoomWanted_{10};
+    std::atomic<bool> zoomDirty_{false};
 
     // The audio format seen this session. The recorder needs it before it can
     // write a header, so it is remembered from the first audio frame. Atomic

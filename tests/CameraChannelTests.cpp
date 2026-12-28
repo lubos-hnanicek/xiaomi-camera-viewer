@@ -58,6 +58,49 @@ int main() {
     assert(supportsSdPlayback("isa.camera.hlc8a"));
     assert(!supportsSdPlayback("xiaomi.camera.unverified"));
 
+    // The 2K Pro PTZ is single-lens, channel 0, and played the way Mi Home's
+    // plugin plays it: over UDP (it offers nothing else), autoswitchtolive 0,
+    // starting inside a clip, and leaving by a media stop and start. The
+    // verified models keep the request they were verified with.
+    assert(xv::isPtz2kPro("chuangmi.camera.021a04"));
+    assert(!xv::isPtz2kPro("chuangmi.camera.021"));
+    assert(!isDualLens("chuangmi.camera.021a04"));
+    assert(sdRecordingChannel("chuangmi.camera.021a04", "") == 0);
+    assert(supportsSdPlayback("chuangmi.camera.021a04"));
+    assert(hasMotor("chuangmi.camera.021a04"));
+    assert(xv::ptzRepeatMs("chuangmi.camera.021a04") == 200);
+    assert(xv::ptzRepeatMs("isa.camera.hlc8a") == 300);
+    {
+        const xv::SdPlaybackQuirks pro = xv::sdPlaybackQuirks("chuangmi.camera.021a04");
+        assert(pro.transport.empty());
+        assert(!pro.autoSwitchToLive);
+        assert(pro.seeksInClip);
+        assert(pro.resumeLiveOnStop);
+        assert(pro.eventKinds);
+        assert(pro.fastSpeeds);
+
+        const xv::SdPlaybackQuirks cw400 = xv::sdPlaybackQuirks("isa.camera.hlc8a");
+        assert(cw400.transport == "tcp");
+        assert(cw400.autoSwitchToLive);
+        assert(!cw400.seeksInClip);
+        assert(!cw400.resumeLiveOnStop);
+        assert(!cw400.fastSpeeds);
+    }
+
+    // CW700S: one hybrid-zoom picture, zoomed up to 9x, and one recording on
+    // channel 0, played with the 2K Pro's request shape over TCP.
+    assert(!isDualLens("isa.camera.700sa"));
+    assert(xv::cameraZoomMax("isa.camera.700sa") == 90);
+    assert(xv::cameraZoomMax("isa.camera.500dh") == 0);
+    assert(sdRecordingChannel("isa.camera.700sa", "1") == 0);
+    assert(supportsSdPlayback("isa.camera.700sa"));
+    {
+        const xv::SdPlaybackQuirks cw700s = xv::sdPlaybackQuirks("isa.camera.700sa");
+        assert(cw700s.transport == "tcp");
+        assert(!cw700s.autoSwitchToLive && cw700s.seeksInClip && cw700s.fastSpeeds);
+        assert(!cw700s.resumeLiveOnStop && !cw700s.eventKinds);
+    }
+
     assert(isC500("mxiang.camera.c500en"));
     assert(hasMotor("mxiang.camera.c500en"));
     assert(!hasMotor("xiaomi.camera.unverified"));

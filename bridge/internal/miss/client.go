@@ -60,6 +60,8 @@ const (
 	cmdDevInfoRes        = 0x111
 	cmdMotorReq          = 0x112
 	cmdMotorRes          = 0x113
+	cmdZoomReq           = 0x212
+	cmdZoomRes           = 0x213
 	cmdEncoded           = 0x1001
 )
 
@@ -267,11 +269,14 @@ func resolveQuality(model, quality string) string {
 			// profile 2 (the external go2rtc deployment's default, and this bridge's
 			// old default) gives only 848x480, profile 3 gives the full 2560x1440.
 			return "3"
-		case ModelMoc001, Model700SA:
-			// A working CW300 go2rtc deployment uses its default profile, and
-			// upstream also leaves the untested CW700S at that default. Keep
+		case Model700SA:
+			// Mi Home's plugin asks the CW700S for 5 (1440p)
+			// (getHLCameraHighResolution). Not yet measured on hardware.
+			return "5"
+		case ModelMoc001:
+			// A working CW300 go2rtc deployment uses its default profile. Keep
 			// profile 2 explicit so a future fallback change does not silently
-			// move either provisional model. The China CW300 has not had its own
+			// move this provisional model. The China CW300 has not had its own
 			// hardware sweep, so it keeps this default even though the global/EU
 			// variant above has moved off it.
 			return "2"
@@ -292,6 +297,12 @@ func (c *Client) StopMedia() error {
 
 func (c *Client) StartAudio() error {
 	return c.writeCommand(command(cmdAudioStart, ""))
+}
+
+// StopAudio stops the microphone stream. Mi Home sends it beside the video
+// stop when it pauses a recording.
+func (c *Client) StopAudio() error {
+	return c.writeCommand(command(cmdAudioStop, ""))
 }
 
 // Motor operations, as accepted by the CW400 and CW500. Each one moves the lens
@@ -324,6 +335,22 @@ func (c *Client) MotorStep(operation int) error {
 // shape is not known yet.
 func (c *Client) MotorRaw(body string) error {
 	return c.writeCommand(command(cmdMotorReq, body))
+}
+
+// SetZoom sets the zoom of a hybrid-zoom camera, in tenths: 10 is 1x.
+//
+// The CW700S (isa.camera.700sa) has a wide and a telephoto sensor but sends
+// one picture, and moves from the wide sensor to the telephoto one inside it
+// at 28 (2.8x), up to 90. Mi Home's plugin for it (1021735) sends this command
+// when the firmware zooms over P2P, and the camera answers 0x213 with the
+// value it took. Measured on a CW700S in #19: {"value":28} is answered
+// {"value":28}, and the zoomed picture arrives on the same lane as before.
+func (c *Client) SetZoom(tenths int) error {
+	return c.writeCommand(command(cmdZoomReq, zoomBody(tenths)))
+}
+
+func zoomBody(tenths int) string {
+	return fmt.Sprintf(`{"value":%d}`, tenths)
 }
 
 // DeviceInfo asks the camera to describe itself.

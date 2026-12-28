@@ -12,6 +12,7 @@
 #include "app/App.h"
 #include "app/Theme.h"
 #include "cloud/Miot.h"
+#include "ui/Locale.h"
 
 namespace xv {
 namespace {
@@ -43,12 +44,20 @@ constexpr const char* kRecordLabel = "Record";
 constexpr const char* kStopLabel = "Stop";
 constexpr const char* kListenLabel = "Listen";
 constexpr const char* kMuteLabel = "Mute";
+constexpr const char* kZoomOutLabel = "-";
+constexpr const char* kZoomInLabel = "+";
+constexpr const char* kWideLabel = "1x";
+constexpr const char* kTeleLabel = "2.8x";
+
+// The zoom steps the - and + buttons move between, in tenths. One of them is
+// where a hybrid-zoom camera moves to its telephoto sensor.
+constexpr int kZoomSteps[] = {10, 15, 20, kTelephotoZoom, 40, 60, 90};
 
 // Draws an arrow button that reports being held rather than clicked. The camera
 // moves one step per command, so the worker repeats it for as long as this stays
 // held down.
 bool holdButton(const char* label, ImVec2 size) {
-    ImGui::Button(label, size);
+    ImGui::Button(i18n::tr(label), size);
     return ImGui::IsItemActive();
 }
 
@@ -84,6 +93,11 @@ struct Controls {
     bool listening = false;
     std::string audioFormat; // what the camera sends, empty until it sends any
     std::string audioError;  // why there is no sound, about the PC's speakers
+
+    // A hybrid-zoom camera's zoom, in tenths, and how far it goes; 0 when the
+    // camera has no zoom. Local like listening: the worker holds it.
+    int zoom = 0;
+    int zoomMax = 0;
 };
 
 Quick quickControl(const CameraStream& stream, const char* key) {
@@ -128,7 +142,7 @@ Controls readControls(const App& app, const CameraStream& stream) {
         } else if (controls.recording) {
             // Kept short because it has to fit beside the button. What it is
             // waiting for is a keyframe, which the tooltip says.
-            controls.recordingLabel = "starting";
+            controls.recordingLabel = i18n::tr("starting");
         }
     }
 
@@ -141,6 +155,10 @@ Controls readControls(const App& app, const CameraStream& stream) {
     controls.alarm = quickControl(stream, kAlarmKey);
     controls.light = quickControl(stream, kLightKey);
     controls.night = quickControl(stream, kNightKey);
+    controls.zoomMax = cameraZoomMax(stream.config.model);
+    if (stream.worker) {
+        controls.zoom = stream.worker->zoom();
+    }
     return controls;
 }
 
@@ -158,15 +176,16 @@ struct PadMetrics {
     ImVec2 segment;
     ImVec2 record;
     ImVec2 listen;
+    ImVec2 zoom;
     ImVec2 size;
 };
 
 float buttonWidthFor(const char* label) {
-    return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    return ImGui::CalcTextSize(i18n::tr(label)).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 }
 
 float nightButtonWidthFor(const char* label) {
-    return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 1.5f;
+    return ImGui::CalcTextSize(i18n::tr(label)).x + ImGui::GetStyle().FramePadding.x * 1.5f;
 }
 
 PadMetrics measurePad(const Controls& controls) {
@@ -212,6 +231,13 @@ PadMetrics measurePad(const Controls& controls) {
                                    m.spacing.x * static_cast<float>(segments - 1));
     }
 
+    const bool zoom = controls.zoomMax > 0;
+    if (zoom) {
+        const float button = std::max({buttonWidthFor(kZoomOutLabel), buttonWidthFor(kZoomInLabel),
+                                       buttonWidthFor(kWideLabel), buttonWidthFor(kTeleLabel)});
+        width = std::max(width, button * 4.0f + m.spacing.x * 3.0f);
+    }
+
     // Stacked down the pad, with one spacing between each neighbouring pair.
     float content = 0.0f;
     int rows = 0;
@@ -231,6 +257,10 @@ PadMetrics measurePad(const Controls& controls) {
         content += text + frame; // the "Night vision" label and its buttons
         rows += 2;
     }
+    if (zoom) {
+        content += text + frame; // the zoom readout and its buttons
+        rows += 2;
+    }
     content += frame; // the record and listen buttons, which every camera has
     rows += 1;
     if (!controls.recordingLabel.empty()) {
@@ -240,6 +270,7 @@ PadMetrics measurePad(const Controls& controls) {
     content += m.spacing.y * static_cast<float>(std::max(rows - 1, 0));
 
     m.toggle = ImVec2((width - m.spacing.x) * 0.5f, frame);
+    m.zoom = ImVec2((width - m.spacing.x * 3.0f) * 0.25f, frame);
     if (segments > 0) {
         m.segment = ImVec2(
             (width - m.spacing.x * static_cast<float>(segments - 1)) / static_cast<float>(segments),
@@ -259,7 +290,7 @@ bool litButton(const char* label, bool lit, ImVec2 size, ImVec4 tint) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, tint);
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.06f, 0.06f, 0.08f, 1.0f));
     }
-    const bool pressed = ImGui::Button(label, size);
+    const bool pressed = ImGui::Button(i18n::tr(label), size);
     if (lit) {
         ImGui::PopStyleColor(4);
     }
@@ -269,7 +300,7 @@ bool litButton(const char* label, bool lit, ImVec2 size, ImVec4 tint) {
 void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
                        const Controls& controls) {
     if (controls.unavailable) {
-        ImGui::TextColored(theme::kFailed, "Controls unavailable");
+        ImGui::TextColored(theme::kFailed, i18n::tr("Controls unavailable"));
         ImGui::SetItemTooltip("%s", stream.miotError.c_str());
         return;
     }
@@ -285,7 +316,7 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
         if (litButton(kAlarmLabel, controls.alarm.on(), toggleSize, theme::kFailed)) {
             app.writeSetting(stream, *controls.alarm.property, Json(!controls.alarm.on()));
         }
-        ImGui::SetItemTooltip("The camera's audible alarm");
+        ImGui::SetItemTooltip(i18n::tr("The camera's audible alarm"));
     }
 
     if (controls.light.shown) {
@@ -295,11 +326,11 @@ void drawQuickControls(App& app, CameraStream& stream, const PadMetrics& pad,
         if (litButton(kLightLabel, controls.light.on(), toggleSize, theme::kAccent)) {
             app.writeSetting(stream, *controls.light.property, Json(!controls.light.on()));
         }
-        ImGui::SetItemTooltip("The camera's fill light");
+        ImGui::SetItemTooltip(i18n::tr("The camera's fill light"));
     }
 
     if (controls.night.shown) {
-        ImGui::TextColored(theme::kMuted, "Night vision");
+        ImGui::TextColored(theme::kMuted, i18n::tr("Night vision"));
 
         const auto& options = controls.night.property->options;
         for (size_t i = 0; i < options.size(); ++i) {
@@ -330,16 +361,66 @@ void drawListenControl(App& app, CameraStream& stream, const PadMetrics& pad,
     ImGui::EndDisabled();
 
     if (silent) {
-        ImGui::SetItemTooltip("This camera is not sending any audio");
+        ImGui::SetItemTooltip(i18n::tr("This camera is not sending any audio"));
     } else if (!controls.audioError.empty()) {
-        ImGui::SetItemTooltip("No sound: %s", controls.audioError.c_str());
+        ImGui::SetItemTooltip(i18n::tr("No sound: %s"), controls.audioError.c_str());
     } else if (controls.listening) {
-        ImGui::SetItemTooltip("Listening to %s. Use the Windows volume mixer to set the level.",
+        ImGui::SetItemTooltip(i18n::tr("Listening to %s. Use the Windows volume mixer to set the level."),
                               controls.audioFormat.c_str());
     } else {
-        ImGui::SetItemTooltip("Hear this camera (%s). Only one camera plays at a time.",
+        ImGui::SetItemTooltip(i18n::tr("Hear this camera (%s). Only one camera plays at a time."),
                               controls.audioFormat.c_str());
     }
+}
+
+// The zoom of a hybrid-zoom camera. Not a MIoT setting: it goes to the camera
+// over the stream, so it works whether or not the settings could be read.
+void drawZoomControl(CameraStream& stream, const PadMetrics& pad, const Controls& controls) {
+    if (controls.zoomMax <= 0 || !stream.worker) {
+        return;
+    }
+
+    const int current = controls.zoom;
+    ImGui::TextColored(theme::kMuted, i18n::tr("Zoom %d.%dx"), current / 10, current % 10);
+
+    int out = kZoomSteps[0];
+    int in = controls.zoomMax;
+    for (const int step : kZoomSteps) {
+        if (step < current) {
+            out = step;
+        }
+    }
+    for (const int step : kZoomSteps) {
+        if (step > current && step <= controls.zoomMax) {
+            in = step;
+            break;
+        }
+    }
+
+    ImGui::BeginDisabled(current <= kZoomSteps[0]);
+    if (ImGui::Button(kZoomOutLabel, pad.zoom)) {
+        stream.worker->setZoom(out);
+    }
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    if (litButton(kWideLabel, current == kZoomSteps[0], pad.zoom, theme::kAccent)) {
+        stream.worker->setZoom(kZoomSteps[0]);
+    }
+    ImGui::SetItemTooltip("%s", i18n::tr("Wide lens"));
+
+    ImGui::SameLine();
+    if (litButton(kTeleLabel, current == kTelephotoZoom, pad.zoom, theme::kAccent)) {
+        stream.worker->setZoom(kTelephotoZoom);
+    }
+    ImGui::SetItemTooltip("%s", i18n::tr("From 2.8x the camera uses its telephoto lens"));
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(current >= controls.zoomMax);
+    if (ImGui::Button(kZoomInLabel, pad.zoom)) {
+        stream.worker->setZoom(in);
+    }
+    ImGui::EndDisabled();
 }
 
 void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
@@ -353,14 +434,14 @@ void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
     }
 
     if (!controls.recordingError.empty()) {
-        ImGui::SetItemTooltip("Recording stopped: %s", controls.recordingError.c_str());
+        ImGui::SetItemTooltip(i18n::tr("Recording stopped: %s"), controls.recordingError.c_str());
     } else if (controls.recordingLive) {
-        ImGui::SetItemTooltip("Writing %s", controls.recordingFile.c_str());
+        ImGui::SetItemTooltip(i18n::tr("Writing %s"), controls.recordingFile.c_str());
     } else if (controls.recording) {
-        ImGui::SetItemTooltip("Waiting for a keyframe, which is where the file has to start");
+        ImGui::SetItemTooltip(i18n::tr("Waiting for a keyframe, which is where the file has to start"));
     } else {
-        ImGui::SetItemTooltip("Save this stream to a Matroska file, exactly as the camera "
-                              "sends it, with its audio");
+        ImGui::SetItemTooltip(i18n::tr("Save this stream to a Matroska file, exactly as the camera "
+                              "sends it, with its audio"));
     }
 
     ImGui::SameLine(rowStart + rowWidth - pad.listen.x);
@@ -373,7 +454,7 @@ void drawRecordControl(App& app, CameraStream& stream, const PadMetrics& pad,
     ImGui::AlignTextToFramePadding();
 
     if (!controls.recordingLive) {
-        ImGui::TextColored(theme::kPending, "%s", controls.recordingLabel.c_str());
+        ImGui::TextColored(theme::kPending, "%s", i18n::tr(controls.recordingLabel.c_str()));
         return;
     }
 
@@ -409,6 +490,59 @@ void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float widt
     }
 
     ImGui::PushID(&stream);
+
+    // The pad gives way to the picture when nobody is using it: after a few
+    // idle seconds it shrinks to one small button in the same corner, and any
+    // movement over the picture brings it back. A held arrow keeps it open,
+    // since the camera is turning on its behalf.
+    struct PadIdle {
+        const void* stream = nullptr;
+        double lastActive = 0.0;
+    };
+    static PadIdle idle;
+    constexpr double kIdleSeconds = 4.0;
+
+    const double now = ImGui::GetTime();
+    if (idle.stream != &stream) {
+        idle.stream = &stream;
+        idle.lastActive = now;
+    }
+    {
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool overPicture =
+            ImGui::IsMouseHoveringRect(ImVec2(x, y), ImVec2(x + width, y + height), false);
+        const bool pointerActive =
+            overPicture && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f ||
+                            ImGui::IsAnyMouseDown() || io.MouseWheel != 0.0f);
+        const bool arrowKeys =
+            ImGui::IsKeyDown(ImGuiKey_LeftArrow) || ImGui::IsKeyDown(ImGuiKey_RightArrow) ||
+            ImGui::IsKeyDown(ImGuiKey_UpArrow) || ImGui::IsKeyDown(ImGuiKey_DownArrow);
+        const bool turning = held().stream == &stream && !held().direction.empty();
+        if (pointerActive || arrowKeys || turning) {
+            idle.lastActive = now;
+        }
+    }
+
+    if (now - idle.lastActive > kIdleSeconds) {
+        // Inside the PushID above, so leaving early has to pop it too.
+        const char* label = controls.recording ? i18n::tr("Recording now") : i18n::tr("Show controls");
+        const ImVec2 size(ImGui::CalcTextSize(label).x + 24.0f, ImGui::GetFrameHeight());
+        ImGui::SetCursorScreenPos(ImVec2(x + 14.0f, y + height - size.y - 14.0f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.05f, 0.05f, 0.07f, 0.55f));
+        if (controls.recording) {
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::kFailed);
+        }
+        if (ImGui::Button(label, size)) {
+            idle.lastActive = now;
+        }
+        if (controls.recording) {
+            ImGui::PopStyleColor();
+        }
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("%s", i18n::tr("Move the mouse over the picture to show the controls."));
+        ImGui::PopID();
+        return;
+    }
 
     const ImVec2 origin(x + 14.0f, y + height - pad.size.y - 14.0f);
     ImGui::SetCursorScreenPos(origin);
@@ -474,6 +608,7 @@ void drawPtzOverlay(App& app, CameraStream& stream, float x, float y, float widt
         }
 
         drawQuickControls(app, stream, pad, controls);
+        drawZoomControl(stream, pad, controls);
         drawRecordControl(app, stream, pad, controls);
     }
     ImGui::EndChild();
