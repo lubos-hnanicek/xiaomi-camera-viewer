@@ -396,3 +396,23 @@ func TestErrorResponseIsAlwaysParseable(t *testing.T) {
 		t.Error("expected an error member")
 	}
 }
+
+func TestCloudEventKind(t *testing.T) {
+	cases := map[string]int{
+		"ObjectMotion":              0,
+		"PeopleMotion":              1,
+		"ObjectMotion:PeopleMotion": 1,
+		"PeopleMotion:BabyCry":      7,
+		"Pet":                       3,
+		"KnownFace:Face":            5,
+		"PeopleMotion:CarDetected":  100,
+		"NonmotorDetected":          101,
+		"":                          -1,
+		"AI":                        -1,
+	}
+	for in, want := range cases {
+		if got := cloudEventKind(in); got != want {
+			t.Errorf("cloudEventKind(%q) = %d, want %d", in, got, want)
+		}
+	}
+}

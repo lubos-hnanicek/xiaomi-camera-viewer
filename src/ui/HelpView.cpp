@@ -228,6 +228,7 @@ void drawRecordingAndSound(App& app) {
         paragraph("下方「跳至」可直接輸入時間（例如 14:30:15，或 2026-12-24 14:30），只輸入時間時以左側選取的日期為準。");
         paragraph("雲台版 2K Pro（chuangmi.camera.021a04）可從片段中任意秒數開始播放，拖曳時間軸、「跳至」及 ±10 秒／±1 分按鈕都會精確定位到該秒前最近的關鍵影格。其他型號限制從片段開頭播放；副鏡頭可能逐段下載後播放。");
         paragraph("雲台版 2K Pro 另可暫停／繼續播放（「暫停」按鈕或空白鍵）、切換 1x／4x／16x 倍速（倍速時攝影機不傳送聲音，16x 會抽格），並會讀取攝影機的事件索引：小時欄顯示該小時的事件片段數，片段依米家的分類標示畫面變動、有人移動等類型。事件類型在目錄讀完後逐日補上，期間仍可播放。");
+        paragraph("點選有事件的片段會從第一筆偵測的前 3 秒開始播放，滑鼠移到片段上可看到每筆偵測的時間與類型。下方時間軸以事件顏色標示當天每次偵測的位置；「上一個事件」「下一個事件」或 Ctrl+左右方向鍵可直接跳到前後一段偵測（相隔 30 秒以上算不同段）。");
         ImGui::SeparatorText("聲音");
         paragraph("A 或「監聽」播放選取攝影機的聲音，一次只能監聽一台。");
         return;
@@ -299,6 +300,10 @@ void drawRecordingAndSound(App& app) {
             "thins 16x towards keyframes. Its per-day event index is read after the catalogue, a day at a time, so the "
             "hour list counts the clips with a detection and each clip is labelled with what was "
             "seen -- motion, a person moving and so on -- the way Mi Home labels them.");
+        bullet("A clip with detections plays from 3 seconds before the first one, and hovering it lists "
+            "each detection's time and kind. The day's slider marks every detection in its kind's colour, "
+            "and Previous event, Next event, Ctrl+Left and Ctrl+Right jump to the run of detections "
+            "before or after the moment on screen (detections more than 30 seconds apart are separate runs).");
         bullet("The CW400, C400, C301, C701, CW500 and global CW300 are offered. The requests were recovered from "
             "published firmware for the CW400 and CW500. C400 follows the same playback path in this "
             "build but its hardware coverage is model-specific; C301 and C701 were measured against real "

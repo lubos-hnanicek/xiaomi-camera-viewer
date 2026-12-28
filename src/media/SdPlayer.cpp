@@ -1,6 +1,7 @@
 #include "media/SdPlayer.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <exception>
 #include <format>
@@ -123,8 +124,24 @@ int sdKindPriority(int32_t kind) {
     case kSdKindKnownFace: return 9;
     case kSdKindBabyCry: return 14;
     case kSdKindCalling: return 50;
+    case kSdKindNonMotor: return 55;
+    case kSdKindVehicle: return 60;
     default: return 5;
     }
+}
+
+// Whether an event from the cloud's list belongs to this tile's lens. The list
+// names a two-lens camera's lens by storage channel, 0 or 10, or 1 and 11 for
+// a picture recorded at standard quality, as Mi Home's plugin for the EC6 Dual
+// Pro reads it. An event that names none belongs to every lens.
+bool eventOnLens(const Json& entry, uint32_t lens) {
+    const std::string channel = entry.value("channel", std::string{});
+    unsigned value = 0;
+    const auto [end, error] = std::from_chars(channel.data(), channel.data() + channel.size(), value);
+    if (channel.empty() || error != std::errc{} || end != channel.data() + channel.size()) {
+        return true;
+    }
+    return value / 10 == lens / 10;
 }
 
 std::string avError(int code) {
@@ -156,6 +173,7 @@ void SdPlayer::open(D3D11Context& gpu, CameraConfig camera, AccountConfig accoun
     {
         std::scoped_lock lock(clipsMutex_);
         clips_.clear();
+        events_.clear();
     }
     {
         std::scoped_lock lock(commandMutex_);
@@ -660,6 +678,7 @@ void SdPlayer::loadCatalogue() {
     {
         std::scoped_lock lock(clipsMutex_);
         clips_ = std::move(clips);
+        events_.clear(); // read again, a day at a time, for the new catalogue
         count = clips_.size();
     }
     catalogueVersion_.fetch_add(1, std::memory_order_acq_rel);
@@ -674,7 +693,7 @@ void SdPlayer::loadCatalogue() {
 
     // The event index is kept per local day. Newest first, since that is the
     // day the browser opens on.
-    if (sdPlaybackQuirks(camera_.model).eventKinds) {
+    if (sdPlaybackQuirks(camera_.model).knowsEventKinds()) {
         std::deque<std::string> days;
         {
             std::scoped_lock lock(clipsMutex_);
@@ -691,8 +710,16 @@ void SdPlayer::loadCatalogue() {
 }
 
 void SdPlayer::loadEventDay(const std::string& day) {
-    const Json answer = Bridge::instance().streamCommand(
-        stream(), {{"method", "recordings.events"}, {"day", day}});
+    const Json answer =
+        sdPlaybackQuirks(camera_.model).cloudEvents
+            ? Bridge::instance().call("camera.events", Json{
+                                                           {"user_id", account_.userId},
+                                                           {"did", camera_.did},
+                                                           {"model", camera_.model},
+                                                           {"day", day},
+                                                       })
+            : Bridge::instance().streamCommand(stream(),
+                                               {{"method", "recordings.events"}, {"day", day}});
     if (!responseOk(answer)) {
         // Not worth an error on screen: the clips still play, and the plain
         // event mark from the recording index is still shown.
@@ -701,12 +728,19 @@ void SdPlayer::loadEventDay(const std::string& day) {
     }
 
     const Json events = answer.value("events", Json::array());
+    const uint32_t lens = fileChannel();
     size_t marked = 0;
     {
         std::scoped_lock lock(clipsMutex_);
         for (const auto& entry : events) {
+            if (!eventOnLens(entry, lens)) {
+                continue;
+            }
             const int64_t at = entry.value("start", int64_t{0});
             const int32_t kind = entry.value("kind", kSdKindPlain);
+            if (at > 0) {
+                events_.push_back(SdEvent{at, kind});
+            }
             const auto after = std::upper_bound(
                 clips_.begin(), clips_.end(), at,
                 [](int64_t instant, const SdClip& c) { return instant < c.start; });
@@ -724,10 +758,61 @@ void SdPlayer::loadEventDay(const std::string& day) {
                 clip.kind = kind;
             }
         }
+        // Days arrive newest first, and a day can be read again after a
+        // reconnect; keep one detection per second, the most telling kind.
+        std::sort(events_.begin(), events_.end(), [](const SdEvent& a, const SdEvent& b) {
+            return a.at != b.at ? a.at < b.at : sdKindPriority(a.kind) > sdKindPriority(b.kind);
+        });
+        events_.erase(std::unique(events_.begin(), events_.end(),
+                                  [](const SdEvent& a, const SdEvent& b) { return a.at == b.at; }),
+                      events_.end());
     }
     eventsVersion_.fetch_add(1, std::memory_order_acq_rel);
     XV_INFO("{}: {} events on {}, {} more clips marked", camera_.label(), events.size(), day,
             marked);
+}
+
+std::vector<SdEvent> SdPlayer::events(int64_t from, int64_t to) const {
+    std::scoped_lock lock(clipsMutex_);
+    const auto first = std::lower_bound(events_.begin(), events_.end(), from,
+                                        [](const SdEvent& e, int64_t t) { return e.at < t; });
+    const auto last = std::upper_bound(first, events_.end(), to,
+                                       [](int64_t t, const SdEvent& e) { return t < e.at; });
+    return {first, last};
+}
+
+int64_t SdPlayer::firstEvent(int64_t from, int64_t to) const {
+    std::scoped_lock lock(clipsMutex_);
+    const auto it = std::lower_bound(events_.begin(), events_.end(), from,
+                                     [](const SdEvent& e, int64_t t) { return e.at < t; });
+    return it != events_.end() && it->at <= to ? it->at : 0;
+}
+
+int64_t SdPlayer::nextEventRun(int64_t at) const {
+    std::scoped_lock lock(clipsMutex_);
+    // Past the moment on screen by a little, so asking again from a run's own
+    // lead-in does not land on the same run.
+    auto it = std::upper_bound(events_.begin(), events_.end(), at + 5,
+                               [](int64_t t, const SdEvent& e) { return t < e.at; });
+    for (; it != events_.end(); ++it) {
+        if (it == events_.begin() || it->at - std::prev(it)->at > kSdEventRunGap) {
+            return it->at;
+        }
+    }
+    return 0;
+}
+
+int64_t SdPlayer::previousEventRun(int64_t at) const {
+    std::scoped_lock lock(clipsMutex_);
+    auto it = std::lower_bound(events_.begin(), events_.end(), at - 5,
+                               [](const SdEvent& e, int64_t t) { return e.at < t; });
+    while (it != events_.begin()) {
+        --it;
+        if (it == events_.begin() || it->at - std::prev(it)->at > kSdEventRunGap) {
+            return it->at;
+        }
+    }
+    return 0;
 }
 
 void SdPlayer::onFrame(const uint8_t* data, const XmbFrame& meta, VideoDecoder& decoder,
