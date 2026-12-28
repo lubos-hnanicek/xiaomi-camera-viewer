@@ -106,6 +106,8 @@ func handleCall(method string, request []byte) []byte {
 		return handleMiotSet(request)
 	case "miot.action":
 		return handleMiotAction(request)
+	case "camera.events":
+		return handleCameraEvents(request)
 	case "cloud.raw":
 		return handleCloudRaw(request)
 	default:
@@ -363,6 +365,77 @@ func handleCloudRaw(request []byte) []byte {
 		return errResponse(err)
 	}
 	return okResponse(map[string]any{"result": json.RawMessage(res)})
+}
+
+// handleCameraEvents answers one local day of a camera's cloud alarm events,
+// with each event's kinds folded into the SD event codes the viewer uses
+// (recordings.Event's kind: 0 motion, 1 person, 3 pet, 4 face, 5 known face,
+// 7 baby crying; 100 vehicle and 101 non-motor vehicle, which only the cloud
+// names; -1 anything else) and the lens it came from on a two-lens camera.
+func handleCameraEvents(request []byte) []byte {
+	var req struct {
+		UserID string `json:"user_id"`
+		Did    string `json:"did"`
+		Model  string `json:"model"`
+		Day    string `json:"day"` // YYYYMMDD, local
+	}
+	if err := json.Unmarshal(request, &req); err != nil {
+		return errResponse(err)
+	}
+	day, err := time.ParseInLocation("20060102", req.Day, time.Local)
+	if err != nil || req.Did == "" {
+		return errString("bridge: did and a YYYYMMDD day are required")
+	}
+	acc, err := registry.Get(req.UserID)
+	if err != nil {
+		return errResponse(err)
+	}
+
+	events, err := acc.CameraEvents(req.Did, req.Model, day.Unix(), day.AddDate(0, 0, 1).Unix())
+	if err != nil && len(events) == 0 {
+		return errResponse(err)
+	}
+	out := make([]map[string]any, 0, len(events))
+	for _, e := range events {
+		out = append(out, map[string]any{
+			"start":    e.Start,
+			"kind":     cloudEventKind(e.Types),
+			"duration": e.Duration,
+			"channel":  e.Channel,
+		})
+	}
+	return okResponse(map[string]any{"events": out})
+}
+
+// cloudEventKind picks the most telling of an event's types, in Mi Home's own
+// order of importance, and returns its SD event code.
+func cloudEventKind(types string) int {
+	best, kind := -1, -1
+	for _, t := range strings.Split(types, ":") {
+		rank, code := -1, -1
+		switch t {
+		case "CarDetected":
+			rank, code = 130, 100
+		case "NonmotorDetected":
+			rank, code = 125, 101
+		case "BabyCry":
+			rank, code = 100, 7
+		case "KnownFace":
+			rank, code = 80, 5
+		case "Face":
+			rank, code = 60, 4
+		case "PeopleMotion":
+			rank, code = 50, 1
+		case "Pet":
+			rank, code = 40, 3
+		case "ObjectMotion":
+			rank, code = 30, 0
+		}
+		if rank > best {
+			best, kind = rank, code
+		}
+	}
+	return kind
 }
 
 func handleMiotGet(request []byte) []byte {
