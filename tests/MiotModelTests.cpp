@@ -105,6 +105,21 @@ int main() {
         assert(action(cameraActions("chuangmi.camera.021a04"), "sd-format") != nullptr);
     }
 
+    {
+        // The EC3 has the 2K Pro's numbering without its tracking, and does
+        // list its card status.
+        const auto& ec3 = cameraProperties("chuangmi.camera.025b02");
+        const MiotProperty* night = property(ec3, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(std::string_view(night->options[0].label) == "On");
+        const MiotProperty* status = property(ec3, "sd-status");
+        assert(status != nullptr && status->siid == 4 && status->piid == 1 && !status->writable);
+        assert(property(ec3, "motion-tracking") == nullptr);
+        assert(property(ec3, "bluetooth-switch") == nullptr);
+        const MiotAction* format = action(cameraActions("chuangmi.camera.025b02"), "sd-format");
+        assert(format != nullptr && format->siid == 4 && format->aiid == 1);
+    }
+
     assert(cameraProperties("xiaomi.camera.unverified").empty());
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;

@@ -169,12 +169,17 @@ bool isPtz2kPro(const std::string& model) {
     return model == "chuangmi.camera.021a04";
 }
 
+bool isEc3(const std::string& model) {
+    return model == "chuangmi.camera.025b02";
+}
+
 bool supportsSdPlayback(const std::string& model) {
     return model.find("hlc8a") != std::string::npos ||
            model.find("500dh") != std::string::npos ||
            model.find("cw501d") != std::string::npos ||
            model == "mxiang.camera.moc006" ||
-           isC400(model) || isC301(model) || isC701(model) || isPtz2kPro(model);
+           isC400(model) || isC301(model) || isC701(model) || isPtz2kPro(model) ||
+           isEc3(model);
 }
 
 SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
@@ -191,6 +196,18 @@ SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
         quirks.seeksInClip = true;
         quirks.resumeLiveOnStop = true;
         quirks.eventKinds = true;
+        quirks.fastSpeeds = true;
+    } else if (isEc3(model)) {
+        // Not measured on hardware. In issue #19's diagnostics the camera chose
+        // UDP for every session and its index (about 9,600 clips) read over
+        // it. Mi Home's plugin (1002859) asks it for a clip with
+        // autoswitchtolive 0, offset and a speed of 1, 4 or 16, and goes back
+        // to live with a media start, as it does the 2K Pro. It takes the kind
+        // of each event from the cloud, not from RDT command 11.
+        quirks.transport.clear();
+        quirks.autoSwitchToLive = false;
+        quirks.seeksInClip = true;
+        quirks.resumeLiveOnStop = true;
         quirks.fastSpeeds = true;
     }
     return quirks;

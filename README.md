@@ -1,7 +1,8 @@
 # Xiaomi Camera Viewer
 
 A native Windows application for watching and controlling Xiaomi CW400 and CW500
-cameras, with provisional support for the CW501D, CW300, C301, C701 and CW700S.
+cameras, with provisional support for the CW501D, CW300, C301, C701, CW700S and
+the IMILAB EC3.
 One executable, no Docker, no WSL, no browser.
 
 Video travels straight from the camera to your PC over the local network.
@@ -66,8 +67,8 @@ folder is not writable.
   image flip, motion detection and sensitivity, tracking, fill light, siren,
   indicator LED, recording mode and SD card status
 - Playback of the footage on a camera's own SD card, browsed by day, hour and
-  clip, on the CW400, C400, C301, C701, global CW300, 2K Pro PTZ and both lenses
-  of the CW500; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
+  clip, on the CW400, C400, C301, C701, global CW300, 2K Pro PTZ, IMILAB EC3 and
+  both lenses of the CW500; on the 2K Pro PTZ also seeking inside a clip, pause, 1x/4x/16x
   playback and Mi Home's event labels
 - Both lenses of a dual-lens CW500 or CW501D as independent tiles over one camera
   session
@@ -381,6 +382,16 @@ crying, an abnormal sound and so on. The index records far more detections than
 the event flag in the catalogue does: one real camera returned a catalogue of
 more than 26,000 clips and, for a single day, 492 detections. The request shapes
 match Mi Home's camera plugin.
+
+The IMILAB EC3 (`chuangmi.camera.025b02`), a fixed outdoor camera, is offered
+the same playback as the 2K Pro PTZ except the event index. Mi Home's plugin for
+it (1002859) sends the same request and goes back to live the same way, and the
+camera chose UDP in every session of the diagnostics in issue #19, where its
+catalogue read in full. Mi Home takes its event kinds from the cloud rather than
+from RDT command 11, so its clips carry only the catalogue's event flag. Its
+settings come from the public
+[025b02 specification](https://home.miot-spec.com/spec/chuangmi.camera.025b02).
+None of this has been tested on an EC3 yet.
 
 C301 files are consistently four bytes short of the size their final `mdat`
 declares. FFmpeg decodes them completely, so the missing bytes appear to be
@@ -811,12 +822,14 @@ for working out a model that does not respond to the payload above.
   motorized pan axis. The viewer exposes the existing MISS `0x112` controls for
   it, but that command has not been verified against C302 hardware.
 - **SD card playback cannot pause, and cannot seek inside a clip, except on the
-  2K Pro PTZ.** The camera streams a recording in real time. The bar under the
+  2K Pro PTZ and, not yet tested, the IMILAB EC3.** The camera streams a
+  recording in real time. The bar under the
   picture and the arrow keys jump to another clip's start; playing from a moment
   part-way through a clip still means playing that clip from its beginning.
 - **SD card playback is limited to the CW400, C400, C301, C701, the CW500, the
-  global CW300 and the 2K Pro PTZ.** The requests came from the CW400 and CW500
-  boards' firmware, and the CW300, C301, C701 and 2K Pro PTZ were confirmed by
+  global CW300, the 2K Pro PTZ and the IMILAB EC3.** The requests came from the
+  CW400 and CW500 boards' firmware and, for the EC3, from Mi Home's plugin.
+  The CW300, C301, C701 and 2K Pro PTZ were confirmed by
   running them against real hardware. C400 (`chuangmi.camera.039a04`) is
   included by the current build, but its hardware coverage is model-specific.
   The China CW300 (`moc001`) and other models are greyed out in the menu rather

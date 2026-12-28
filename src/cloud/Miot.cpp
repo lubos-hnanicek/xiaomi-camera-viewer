@@ -159,6 +159,45 @@ const std::vector<MiotAction> kPtz2kProActions = {
     {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
 };
 
+// IMILAB EC3 (chuangmi.camera.025b02), from its public specification
+// (urn:miot-spec-v2:device:camera:0000A01C:chuangmi-025b02:1) as issue #19's
+// diagnostics read it back. The 2K Pro PTZ's services without its tracking and
+// Bluetooth gateway: night vision counts 0 as on and storage is in KB. Its card
+// status had been updated two days before and matched the card, so unlike the
+// 2K Pro's it is listed. The card actions are the 2K Pro's, at the same ids.
+const std::vector<MiotProperty> kEc3Properties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"image-rollover", "Flip image", "Image", 2, 2, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "On"}, {1, "Off"}, {2, "Auto"}}},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 5, MiotType::Bool, true},
+    {"glimmer-full-color", "Low-light color", "Image", 2, 6, MiotType::Bool, true},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 9, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 3, 1, MiotType::Bool, true},
+    {"recording-mode", "Recording mode", "Recording", 2, 7, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Continuous"}, {1, "On motion"}, {2, "Off"}}},
+    {"sd-status", "SD card", "Recording", 4, 1, MiotType::Enum, false, 0, 0, 1,
+     {{0, "Ready"},
+      {1, "Not inserted"},
+      {2, "Full"},
+      {3, "Damaged"},
+      {4, "Formatting"},
+      {5, "Ejected"},
+      {6, "Repairing"},
+      {7, "Ejecting"}}},
+    {"sd-total", "SD total (KB)", "Recording", 4, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 4, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 4, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 0, 30, 1, {},
+     "Minutes to wait before raising the same alarm again."},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "High"}}},
+    {"motion-detection-start-time", "Active from", "Detection", 5, 4, MiotType::String, true},
+    {"motion-detection-end-time", "Active until", "Detection", 5, 5, MiotType::String, true},
+};
+
 // The CW501D shares the CW500's stream protocol, but its MIoT spec has
 // different enum values and several controls under different service ids.
 const std::vector<MiotProperty> kCw501dProperties = {
@@ -587,6 +626,9 @@ const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
     if (isPtz2kPro(model)) {
         return kPtz2kProProperties;
     }
+    if (isEc3(model)) {
+        return kEc3Properties;
+    }
     if (isC500(model)) {
         if (model == "chuangmi.camera.061a03") {
             return kC500ProProperties;
@@ -618,7 +660,7 @@ const std::vector<MiotAction>& cameraActions(const std::string& model) {
     if (isC400(model)) {
         return kC400Actions;
     }
-    if (isPtz2kPro(model)) {
+    if (isPtz2kPro(model) || isEc3(model)) {
         return kPtz2kProActions;
     }
     if (isC500(model)) {

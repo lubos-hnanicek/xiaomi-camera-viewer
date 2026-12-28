@@ -82,6 +82,12 @@ struct CameraConfig {
 // sdPlaybackQuirks.
 [[nodiscard]] bool isPtz2kPro(const std::string& model);
 
+// IMILAB EC3 outdoor camera (chuangmi.camera.025b02). Fixed, single-lens and on
+// storage channel 0, with the same RDT catalogue. Mi Home's plugin for it
+// (1002859) plays the card with the 2K Pro's request shape; see
+// sdPlaybackQuirks.
+[[nodiscard]] bool isEc3(const std::string& model);
+
 // Models with a verified SD-card catalogue and playback path.
 [[nodiscard]] bool supportsSdPlayback(const std::string& model);
 
