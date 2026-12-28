@@ -16,6 +16,7 @@ import (
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/cloud"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/lan"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/miss/cs2"
+	"github.com/spec8472/xiaomi-viewer/bridge/internal/recordings"
 	"github.com/spec8472/xiaomi-viewer/bridge/internal/stream"
 )
 
@@ -105,6 +106,8 @@ func handleCall(method string, request []byte) []byte {
 		return handleMiotSet(request)
 	case "miot.action":
 		return handleMiotAction(request)
+	case "camera.events":
+		return handleCameraEvents(request)
 	case "cloud.raw":
 		return handleCloudRaw(request)
 	default:
@@ -362,6 +365,77 @@ func handleCloudRaw(request []byte) []byte {
 		return errResponse(err)
 	}
 	return okResponse(map[string]any{"result": json.RawMessage(res)})
+}
+
+// handleCameraEvents answers one local day of a camera's cloud alarm events,
+// with each event's kinds folded into the SD event codes the viewer uses
+// (recordings.Event's kind: 0 motion, 1 person, 3 pet, 4 face, 5 known face,
+// 7 baby crying; 100 vehicle and 101 non-motor vehicle, which only the cloud
+// names; -1 anything else) and the lens it came from on a two-lens camera.
+func handleCameraEvents(request []byte) []byte {
+	var req struct {
+		UserID string `json:"user_id"`
+		Did    string `json:"did"`
+		Model  string `json:"model"`
+		Day    string `json:"day"` // YYYYMMDD, local
+	}
+	if err := json.Unmarshal(request, &req); err != nil {
+		return errResponse(err)
+	}
+	day, err := time.ParseInLocation("20060102", req.Day, time.Local)
+	if err != nil || req.Did == "" {
+		return errString("bridge: did and a YYYYMMDD day are required")
+	}
+	acc, err := registry.Get(req.UserID)
+	if err != nil {
+		return errResponse(err)
+	}
+
+	events, err := acc.CameraEvents(req.Did, req.Model, day.Unix(), day.AddDate(0, 0, 1).Unix())
+	if err != nil && len(events) == 0 {
+		return errResponse(err)
+	}
+	out := make([]map[string]any, 0, len(events))
+	for _, e := range events {
+		out = append(out, map[string]any{
+			"start":    e.Start,
+			"kind":     cloudEventKind(e.Types),
+			"duration": e.Duration,
+			"channel":  e.Channel,
+		})
+	}
+	return okResponse(map[string]any{"events": out})
+}
+
+// cloudEventKind picks the most telling of an event's types, in Mi Home's own
+// order of importance, and returns its SD event code.
+func cloudEventKind(types string) int {
+	best, kind := -1, -1
+	for _, t := range strings.Split(types, ":") {
+		rank, code := -1, -1
+		switch t {
+		case "CarDetected":
+			rank, code = 130, 100
+		case "NonmotorDetected":
+			rank, code = 125, 101
+		case "BabyCry":
+			rank, code = 100, 7
+		case "KnownFace":
+			rank, code = 80, 5
+		case "Face":
+			rank, code = 60, 4
+		case "PeopleMotion":
+			rank, code = 50, 1
+		case "Pet":
+			rank, code = 40, 3
+		case "ObjectMotion":
+			rank, code = 30, 0
+		}
+		if rank > best {
+			best, kind = rank, code
+		}
+	}
+	return kind
 }
 
 func handleMiotGet(request []byte) []byte {
@@ -626,6 +700,13 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 		Start     int64  `json:"start"`
 		End       int64  `json:"end"`
 		Lenses    lensList `json:"lenses"`
+		// Per-firmware playback options; see recordings.PlaybackOptions.
+		Offset           int64 `json:"offset"`
+		AutoSwitchToLive *bool `json:"autoswitchtolive"`
+		ResumeLive       bool  `json:"resume_live"`
+		Speed            int   `json:"speed"`
+		Day              string `json:"day"`
+		Raw              bool   `json:"raw"`
 	}
 	if err := json.Unmarshal(request, &req); err != nil {
 		return errResponse(err)
@@ -645,6 +726,23 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 			return errResponse(err)
 		}
 		return okResponse(map[string]any{"clips": clips})
+
+	// One day's event index: which kind of detection each event clip holds.
+	// day is the camera's local date as YYYYMMDD.
+	case "recordings.events":
+		events, pages, err := s.Events(req.Day)
+		if err != nil {
+			return errResponse(err)
+		}
+		out := map[string]any{"events": events}
+		if req.Raw {
+			raw := make([]string, len(pages))
+			for i, p := range pages {
+				raw[i] = hex.EncodeToString(p)
+			}
+			out["pages"] = raw
+		}
+		return okResponse(out)
 
 	// Histogram of one raw index. A CW500's second lens is not marked here:
 	// only the event bit appears above the duration, and channels 1 and 2
@@ -697,7 +795,11 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 	// plainly covers, is answered "filenotfound" by a camera that holds the
 	// footage.
 	case "playback.start":
-		status, err := s.Play(req.Start, req.End, []int(req.Lenses))
+		opt := recordings.PlaybackOptions{Offset: req.Offset, Speed: req.Speed}
+		if req.AutoSwitchToLive != nil && !*req.AutoSwitchToLive {
+			opt.NoAutoSwitch = true
+		}
+		status, err := s.Play(req.Start, req.End, []int(req.Lenses), opt)
 		if err != nil {
 			return errResponse(err)
 		}
@@ -709,8 +811,14 @@ func handleStreamCommand(s *stream.Session, request []byte) []byte {
 			"lens":     status.Lens,
 		})
 
+	case "playback.pause":
+		if err := s.PausePlayback(); err != nil {
+			return errResponse(err)
+		}
+		return okResponse(nil)
+
 	case "playback.stop":
-		if err := s.StopPlayback(); err != nil {
+		if err := s.StopPlayback(req.ResumeLive); err != nil {
 			return errResponse(err)
 		}
 		return okResponse(nil)

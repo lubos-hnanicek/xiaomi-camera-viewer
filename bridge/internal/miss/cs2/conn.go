@@ -44,11 +44,12 @@ func Dial(host, transport string) (*Conn, error) {
 	c := &Conn{
 		Conn:  conn,
 		isTCP: isTCP,
-		// Channel 0 reorders up to 250 command packets; channel 2 buffers 100
-		// media packets. Channels 1 and 3 are unused here (3 is the speaker
-		// backchannel, which this bridge does not implement).
+		// Channel 0 buffers 10 command replies; channel 2 reorders up to
+		// mediaReorderDepth media packets and queues 256 for the reader.
+		// Channels 1 and 3 are tapped instead (3 is the speaker backchannel,
+		// which this bridge does not implement).
 		channels: [4]*dataChannel{
-			newDataChannel(0, 10), nil, newDataChannel(250, 100), nil,
+			newDataChannel(0, 10), nil, newDataChannel(mediaReorderDepth, 256), nil,
 		},
 		closed: make(chan struct{}),
 	}
@@ -80,6 +81,14 @@ type Conn struct {
 	taps    [4][]TapMessage
 	tapLost [4]uint64
 	tapSeen [4]uint64
+
+	// Over UDP the tapped channels need the same reordering the allocated ones
+	// get from PushSeq. Channel 1 carries RDT, whose replies are a byte stream
+	// spanning hundreds of datagrams: one reordered or retransmitted datagram
+	// misframes the whole index. Cameras that only offer UDP (the 2K Pro PTZ,
+	// chuangmi.camera.021a04, among them) have no TCP to fall back on. Touched
+	// only by the worker goroutine.
+	tapOrder [4]*seqOrder
 
 	// One sequence counter per channel, since each is numbered independently.
 	seqMu sync.Mutex
@@ -292,13 +301,23 @@ func (c *Conn) worker() {
 					sample := append([]byte(nil), buf[8:min(n, 8+64)]...)
 					c.sample[ch].Store(&sample)
 				}
-				c.tap(ch, seq, buf[8:n])
+				if c.isTCP {
+					c.tap(ch, seq, buf[8:n])
+					continue
+				}
 
 				// Acknowledge it even though nothing here consumes it. A sender
 				// that gets no acknowledgement retries and then gives up, so
 				// staying silent would make a channel that is working look like
-				// one that sent a single message and stopped.
-				if !c.isTCP {
+				// one that sent a single message and stopped. A datagram that
+				// could not be held is left unacknowledged so it is sent again.
+				if c.tapOrder[ch] == nil {
+					c.tapOrder[ch] = newSeqOrder(tapReorderDepth)
+				}
+				consumed := c.tapOrder[ch].push(seq, buf[8:n], func(s uint16, data []byte) {
+					c.tap(ch, s, data)
+				})
+				if consumed >= 0 {
 					ack := []byte{magic, msgDrwAck, 0, 6, magicDrw, ch, 0, 1, seqHI, seqLO}
 					_, _ = c.Conn.Write(ack)
 				}
@@ -416,6 +435,19 @@ func (c *Conn) WriteCommand(cmd uint32, data []byte) error {
 		return err
 	}
 
+	acked, err := c.writeUntilAcked(req)
+	if err != nil {
+		return err
+	}
+	if !acked {
+		return fmt.Errorf("cs2: can't send command %d", cmd)
+	}
+	return nil
+}
+
+// writeUntilAcked retransmits one UDP data message once a second until the
+// camera acknowledges it, at most five times. The caller holds cmdMu.
+func (c *Conn) writeUntilAcked(req []byte) (bool, error) {
 	var repeat atomic.Int32
 	repeat.Store(5)
 
@@ -429,15 +461,15 @@ func (c *Conn) WriteCommand(cmd uint32, data []byte) error {
 
 	for {
 		if _, err := c.Conn.Write(req); err != nil {
-			return err
+			return false, err
 		}
 		<-timeout.C
 		r := repeat.Add(-1)
 		if r < 0 {
-			return nil
+			return true, nil
 		}
 		if r == 0 {
-			return fmt.Errorf("cs2: can't send command %d", cmd)
+			return false, nil
 		}
 	}
 }
@@ -462,9 +494,10 @@ func (c *Conn) ReadPacket() (hdr, payload []byte, err error) {
 // message on a channel nothing sends on is not documented and cannot be read out
 // of any implementation. See scripts/probe-rdt.ps1.
 //
-// Unlike WriteCommand this sends once and does not wait to be acknowledged, so
-// over UDP a lost message stays lost. A probe repeats rather than relies on it,
-// and the retry logic belongs to the command channel it was written for.
+// Over UDP it retransmits until acknowledged, like WriteCommand: an RDT request
+// that is lost on a UDP-only camera otherwise reads as a card with nothing on
+// it. A message nobody acknowledges is still not an error here, because what a
+// camera does with an unused channel is exactly what the probes ask.
 func (c *Conn) WriteChannel(channel byte, payload []byte) error {
 	if int(channel) >= len(c.channels) {
 		return fmt.Errorf("cs2: no channel %d", channel)
@@ -473,7 +506,12 @@ func (c *Conn) WriteChannel(channel byte, payload []byte) error {
 	c.cmdMu.Lock()
 	defer c.cmdMu.Unlock()
 
-	_, err := c.Conn.Write(marshalData(channel, c.nextSeq(channel), nil, payload))
+	req := marshalData(channel, c.nextSeq(channel), nil, payload)
+	if c.isTCP {
+		_, err := c.Conn.Write(req)
+		return err
+	}
+	_, err := c.writeUntilAcked(req)
 	return err
 }
 
@@ -732,10 +770,22 @@ func (c *dataChannel) Push(b []byte) error {
 			break
 		}
 
+		msg := bytes.Clone(c.waitData[:c.waitSize])
 		select {
-		case c.popBuf <- bytes.Clone(c.waitData[:c.waitSize]):
+		case c.popBuf <- msg:
 		default:
-			return fmt.Errorf("pop buffer is full")
+			// Full is usually a burst, not a stalled reader: filling a UDP gap
+			// releases every packet held behind it at once, faster than the
+			// reader can take them. On a lossy Wi-Fi link that was dozens of
+			// packets, and failing here ended a healthy session. Give the
+			// reader a moment; only a reader that has stopped taking is fatal.
+			timer := time.NewTimer(popWait)
+			select {
+			case c.popBuf <- msg:
+				timer.Stop()
+			case <-timer.C:
+				return fmt.Errorf("pop buffer is full")
+			}
 		}
 
 		c.waitData = c.waitData[c.waitSize:]
@@ -787,5 +837,65 @@ func (c *dataChannel) PushSeq(seq uint16, data []byte) (int, error) {
 		} else {
 			return i, nil
 		}
+	}
+}
+
+// mediaReorderDepth bounds how many media datagrams wait behind a UDP gap for
+// the camera to resend the missing one. A 2K stream is about 60 datagrams a
+// second, and a camera on weak Wi-Fi has been seen holding 77 behind one gap,
+// so 250 left little room; this is about fifteen seconds of picture.
+const mediaReorderDepth = 1024
+
+// popWait is how long a full reader queue is waited on before the session is
+// given up.
+const popWait = 3 * time.Second
+
+// tapReorderDepth bounds how many early datagrams one tapped channel holds
+// while it waits for a gap to fill. A minute of footage fetched over RDT is
+// several thousand datagrams, so this is sized for a burst, not for a message.
+const tapReorderDepth = 4096
+
+// seqOrder puts a tapped UDP channel back in sequence order and drops
+// retransmissions, which is what PushSeq does for the allocated channels.
+// The tap stays a record of messages as they were sent, not as they arrived.
+type seqOrder struct {
+	wait    uint16
+	pending map[uint16][]byte
+	depth   int
+}
+
+func newSeqOrder(depth int) *seqOrder {
+	return &seqOrder{pending: make(map[uint16][]byte), depth: depth}
+}
+
+// push returns how many messages it delivered, 0 if the datagram was held for
+// later or already delivered, and -1 if it could not be held.
+func (o *seqOrder) push(seq uint16, data []byte, deliver func(uint16, []byte)) int {
+	diff := int16(seq - o.wait)
+
+	if diff < 0 {
+		return 0 // a retransmission of something already delivered
+	}
+	if diff > 0 {
+		if _, held := o.pending[seq]; !held {
+			if len(o.pending) >= o.depth {
+				return -1
+			}
+			o.pending[seq] = bytes.Clone(data)
+		}
+		return 0
+	}
+
+	delivered := 0
+	for {
+		deliver(o.wait, data)
+		delivered++
+		o.wait++
+		next, ok := o.pending[o.wait]
+		if !ok {
+			return delivered
+		}
+		delete(o.pending, o.wait)
+		data = next
 	}
 }

@@ -221,6 +221,97 @@ func vendorName(i byte) string {
 	return fmt.Sprintf("%d", i)
 }
 
+// CameraEvent is one detection from the cloud's alarm event list.
+type CameraEvent struct {
+	Start    int64   // Unix seconds
+	Types    string  // "ObjectMotion", or several joined by ':'
+	Duration float64 // seconds of uploaded clip
+	// The lens on a two-lens camera, as its storage channel ("0", "10", or
+	// "1" and "11" for standard quality); empty when the list does not say.
+	Channel string
+}
+
+// businessBaseURL is the smart-camera business API host for a region. A
+// Taiwan account's camera data lives on the Singapore host; the tw prefix
+// does not resolve. Measured with a mijia.camera.v1 in 2026-12.
+func businessBaseURL(region string) string {
+	switch region {
+	case "tw":
+		return "https://sg.business.smartcamera.api.io.mi.com"
+	case "de", "i2", "ru", "sg", "us":
+		return "https://" + region + ".business.smartcamera.api.io.mi.com"
+	}
+	return "https://business.smartcamera.api.io.mi.com"
+}
+
+// CameraEvents lists the alarm events a camera uploaded between begin and end
+// (Unix seconds), as Mi Home's camera plugin reads them for its timeline. Only
+// motion detected while the camera's alarm is on, within its hours, is there.
+// Mi Home's plugins for the IMILAB EC3 (1002859) and EC6 Dual Pro (1018838)
+// read their timelines with this same request.
+func (a *Account) CameraEvents(did, model string, begin, end int64) ([]CameraEvent, error) {
+	var events []CameraEvent
+	endMs := end * 1000
+	for page := 0; page < cameraEventPages; page++ {
+		params := fmt.Sprintf(
+			`{"did":"%s","model":"%s","eventType":"Default","beginTime":%d,"endTime":%d,"limit":40,"needMerge":true}`,
+			did, model, begin*1000, endMs)
+		body, err := a.cloud.RequestGet(businessBaseURL(a.Region), "/common/app/get/eventlist", params)
+		if err != nil {
+			return events, err
+		}
+
+		var v struct {
+			Code        int    `json:"code"`
+			Description string `json:"description"`
+			Data        struct {
+				Units []struct {
+					CreateTime int64           `json:"createTime"`
+					EventType  string          `json:"eventType"`
+					Duration   float64         `json:"duration"`
+					Channel    json.RawMessage `json:"channel"`
+				} `json:"thirdPartPlayUnits"`
+				NextTime   int64 `json:"nextTime"`
+				IsContinue bool  `json:"isContinue"`
+			} `json:"data"`
+		}
+		if err = json.Unmarshal(body, &v); err != nil {
+			return events, err
+		}
+		if v.Code != 0 {
+			return events, fmt.Errorf("xiaomi: event list: %s (%d)", v.Description, v.Code)
+		}
+		for _, u := range v.Data.Units {
+			events = append(events, CameraEvent{
+				Start:    u.CreateTime / 1000,
+				Types:    u.EventType,
+				Duration: u.Duration,
+				Channel:  eventChannel(u.Channel),
+			})
+		}
+		// The next page is asked for with the same begin and the end moved to
+		// nextTime, as the plugin does.
+		if !v.Data.IsContinue || v.Data.NextTime <= 0 || v.Data.NextTime >= endMs {
+			break
+		}
+		endMs = v.Data.NextTime
+	}
+	return events, nil
+}
+
+// eventChannel reads an event's lens, which the list may send as a string or
+// as a number, and gives "" when it sends neither.
+func eventChannel(raw json.RawMessage) string {
+	s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	if s == "null" {
+		return ""
+	}
+	return s
+}
+
+// cameraEventPages bounds the pages read for one span, 40 events each.
+const cameraEventPages = 50
+
 // WakeUp nudges a battery-powered camera or doorbell awake before connecting.
 func (a *Account) WakeUp(did string) error {
 	const params = `{"id":1,"method":"wakeup","params":{"video":"1"}}`
