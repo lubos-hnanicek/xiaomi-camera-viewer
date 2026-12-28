@@ -31,6 +31,7 @@
 #include "ui/Views.h"
 #include "util/Encoding.h"
 #include "util/FileDialog.h"
+#include "util/LocalTime.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -972,6 +973,7 @@ int App::run(HINSTANCE instance, int showCommand) {
     config_ = AppConfig::load();
     log::init(AppConfig::logPath());
     XV_INFO("Xiaomi Camera Viewer {} starting", XV_VERSION);
+    XV_INFO("time zone: {}", wallclock::describe());
 
     if (!onlyInstance.error().empty()) {
         XV_WARN("could not check whether another copy is already running: {}",

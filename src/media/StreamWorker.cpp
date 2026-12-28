@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "app/Log.h"
+#include "util/LocalTime.h"
 #include "media/AudioFormat.h"
 
 extern "C" {
@@ -859,16 +860,10 @@ void StreamWorker::publishRawCaptureStatus(RawCaptureState state, const std::str
 std::string StreamWorker::recordingFileName(
     std::chrono::system_clock::time_point recordingStartUtc) const {
     // Local time, because a recording is looked for by when it was made and the
-    // person looking is in their own timezone. UTC if the zone database is not
-    // there to ask, which is better than no file at all.
-    std::string stamp;
+    // person looking is in their own timezone.
     const auto now = std::chrono::floor<std::chrono::seconds>(recordingStartUtc);
-    try {
-        stamp = std::format("{:%Y-%m-%d %H-%M-%S}",
-                            std::chrono::zoned_time{std::chrono::current_zone(), now});
-    } catch (const std::exception&) {
-        stamp = std::format("{:%Y-%m-%d %H-%M-%S}", now);
-    }
+    std::string stamp =
+        wallclock::format("{:%Y-%m-%d %H-%M-%S}", now.time_since_epoch().count());
 
     // Everything Windows will not have in a name, plus the separators, so a
     // camera called "Front / Back" cannot write into a directory of its own.
