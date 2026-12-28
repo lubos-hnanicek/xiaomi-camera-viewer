@@ -16,6 +16,7 @@ extern "C" {
 }
 
 #include "app/Log.h"
+#include "util/LocalTime.h"
 
 namespace xv {
 
@@ -69,13 +70,7 @@ std::string safeFileStem(const std::string& label) {
 }
 
 std::string clipStamp(int64_t epoch) {
-    const auto instant = std::chrono::sys_seconds{std::chrono::seconds{epoch}};
-    try {
-        return std::format("{:%Y-%m-%d %H-%M-%S}",
-                           std::chrono::zoned_time{std::chrono::current_zone(), instant});
-    } catch (const std::exception&) {
-        return std::format("{:%Y-%m-%d %H-%M-%S}", instant);
-    }
+    return wallclock::format("{:%Y-%m-%d %H-%M-%S}", epoch);
 }
 
 std::filesystem::path uniqueDestination(std::filesystem::path path) {

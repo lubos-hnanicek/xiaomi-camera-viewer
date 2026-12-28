@@ -186,6 +186,7 @@ add_executable(XiaomiViewer WIN32
     src/updater/ProgramInstaller.cpp
     src/util/Encoding.cpp
     src/util/FileDialog.cpp
+    src/util/LocalTime.cpp
     "${APP_MANIFEST}"
     src/app/app.rc)
 
@@ -372,6 +373,18 @@ if(BUILD_TESTING)
         target_compile_options(recording_timeline_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
     endif()
     add_test(NAME recording_timeline COMMAND recording_timeline_tests)
+
+    add_executable(local_time_tests
+        tests/LocalTimeTests.cpp
+        src/util/LocalTime.cpp)
+    target_include_directories(local_time_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(local_time_tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(local_time_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME local_time COMMAND local_time_tests)
 
     add_executable(raw_video_capture_tests
         tests/RawVideoCaptureTests.cpp

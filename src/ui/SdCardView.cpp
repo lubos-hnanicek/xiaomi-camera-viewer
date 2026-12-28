@@ -15,6 +15,7 @@
 
 #include "app/App.h"
 #include "app/Theme.h"
+#include "util/LocalTime.h"
 
 namespace xv {
 namespace {
@@ -33,31 +34,20 @@ public:
 
 private:
     [[nodiscard]] int64_t offsetFor(int64_t epoch) {
-        const auto instant = std::chrono::sys_seconds{std::chrono::seconds{epoch}};
-        if (valid_ && instant >= begin_ && instant < end_) {
+        if (valid_ && epoch >= begin_ && epoch < end_) {
             return offset_;
         }
 
-        try {
-            const auto* zone = std::chrono::current_zone();
-            const auto info = zone->get_info(instant);
-            begin_ = info.begin;
-            end_ = info.end;
-            offset_ = info.offset.count();
-            valid_ = true;
-        } catch (const std::exception&) {
-            // Without a time zone database the only honest thing to show is
-            // UTC, which is at least consistent with itself.
-            begin_ = std::chrono::sys_seconds::min();
-            end_ = std::chrono::sys_seconds::max();
-            offset_ = 0;
-            valid_ = true;
-        }
+        const auto span = wallclock::spanAt(epoch);
+        begin_ = span.begin;
+        end_ = span.end;
+        offset_ = span.offset;
+        valid_ = true;
         return offset_;
     }
 
-    std::chrono::sys_seconds begin_{};
-    std::chrono::sys_seconds end_{};
+    int64_t begin_ = 0;
+    int64_t end_ = 0;
     int64_t offset_ = 0;
     bool valid_ = false;
 };

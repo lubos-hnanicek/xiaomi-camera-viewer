@@ -5,6 +5,7 @@
 #include <format>
 
 #include "app/Log.h"
+#include "util/LocalTime.h"
 #include "media/AudioFormat.h"
 
 namespace xv {
@@ -635,14 +636,9 @@ int64_t GlobalRecorder::elapsedNow() const {
 
 std::string GlobalRecorder::fileName(
     std::chrono::system_clock::time_point recordingStartUtc) const {
-    std::string stamp;
     const auto now = std::chrono::floor<std::chrono::seconds>(recordingStartUtc);
-    try {
-        stamp = std::format("{:%Y-%m-%d %H-%M-%S}",
-                            std::chrono::zoned_time{std::chrono::current_zone(), now});
-    } catch (const std::exception&) {
-        stamp = std::format("{:%Y-%m-%d %H-%M-%S}", now);
-    }
+    const std::string stamp =
+        wallclock::format("{:%Y-%m-%d %H-%M-%S}", now.time_since_epoch().count());
     return std::format("All cameras {}.mkv", stamp);
 }
 

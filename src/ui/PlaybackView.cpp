@@ -12,6 +12,7 @@
 
 #include "app/App.h"
 #include "app/Theme.h"
+#include "util/LocalTime.h"
 
 namespace xv {
 namespace {
@@ -76,17 +77,9 @@ std::string playbackTime(int64_t milliseconds) {
 }
 
 std::string localRecordingTime(int64_t utcMilliseconds) {
-    const auto time = std::chrono::system_clock::time_point{
-        std::chrono::duration_cast<std::chrono::system_clock::duration>(
-            std::chrono::milliseconds{utcMilliseconds})};
-    try {
-        return std::format(
-            "{:%Y-%m-%d %H:%M:%S %Z}",
-            std::chrono::zoned_time{std::chrono::current_zone(), time});
-    } catch (const std::exception&) {
-        return std::format("{:%Y-%m-%d %H:%M:%S} UTC",
-                           std::chrono::floor<std::chrono::seconds>(time));
-    }
+    const int64_t seconds = utcMilliseconds >= 0 ? utcMilliseconds / 1000
+                                                 : (utcMilliseconds - 999) / 1000;
+    return wallclock::format("{:%Y-%m-%d %H:%M:%S} ", seconds) + wallclock::zoneLabel(seconds);
 }
 
 void handleKeys(App& app, size_t trackCount) {
