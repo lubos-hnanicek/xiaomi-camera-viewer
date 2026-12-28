@@ -106,6 +106,28 @@ int main() {
     }
 
     assert(cameraProperties("xiaomi.camera.unverified").empty());
+    const auto& dual = cameraProperties("chuangmi.camera.072ae2");
+    assert(dual.size() == 19);
+    assert(property(dual, "image-rollover")->piid == 4);
+    assert(property(dual, "recording-mode")->piid == 11);
+    assert(std::string_view(property(dual, "recording-mode")->options.at(2).label) == "Continuous");
+    assert(property(dual, "detection-sensitivity")->options.size() == 3);
+    assert(property(dual, "indicator-light")->siid == 4);
+    assert(property(dual, "sd-total")->siid == 3 && !property(dual, "sd-total")->writable);
+    assert(cameraActions("chuangmi.camera.072ae2").empty());
+    const auto& outdoor = cameraProperties("chuangmi.camera.075ae1");
+    assert(outdoor.size() == 17 && cameraActions("chuangmi.camera.075ae1").empty());
+    assert(std::string_view(property(outdoor, "night-shot")->options.at(0).label) == "Off");
+    assert(std::string_view(property(dual, "night-shot")->options.at(0).label) == "On");
+    for (const auto* table : {&dual, &outdoor}) {
+        for (const auto& a : *table) {
+            for (const auto& b : *table) {
+                if (&a == &b) continue;
+                assert(a.siid != b.siid || a.piid != b.piid);
+                assert(std::string_view(a.key) != b.key);
+            }
+        }
+    }
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;
 }

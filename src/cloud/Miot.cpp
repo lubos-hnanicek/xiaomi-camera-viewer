@@ -119,6 +119,61 @@ const std::vector<MiotAction> kC400Actions = {
     {"sd-eject", "Eject SD card", "Maintenance", 4, 2, false},
 };
 
+// C300 Dual (public MIoT specification chuangmi-072ae2:1).
+// Model-specific properties and enum values from the public specification.
+// Recording modes and SIIDs differ from the 2K Pro. No maintenance actions.
+const std::vector<MiotProperty> kC300DualProperties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"image-rollover", "Flip image", "Image", 2, 4, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "On"}, {1, "Off"}, {2, "Auto"}}},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 5, MiotType::Bool, true},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 6, MiotType::Bool, true},
+    {"glimmer-full-color", "Low-light color", "Image", 2, 7, MiotType::Bool, true},
+    {"image-distortion-correction", "Distortion correction", "Image", 2, 14, MiotType::Bool, true},
+    {"human-tracking", "Track people", "Tracking", 2, 9, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 4, 1, MiotType::Bool, true},
+    {"volume", "Speaker volume", "Lights and sound", 6, 1, MiotType::Int, true, 0, 100, 1},
+    {"recording-mode", "Recording mode", "Recording", 2, 11, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "On motion"}, {2, "Continuous"}}},
+    {"sd-total", "SD total (KB)", "Recording", 3, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 3, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 3, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 1, 30, 1},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "Medium"}, {2, "High"}}},
+    {"human-detection", "Human detection", "Detection", 8, 6, MiotType::Bool, true},
+    {"sound-detection-switch", "Sound detection", "Detection", 8, 20, MiotType::Bool, true},
+};
+
+// CW100 Dual (chuangmi-075ae1:1:0000D070). Public spec only, pending
+// device verification. Night mode 0 is daylight, unlike the C300 Dual.
+const std::vector<MiotProperty> kCw100DualProperties = {
+    {"on", "Camera on", "Image", 2, 1, MiotType::Bool, true},
+    {"night-shot", "Night vision", "Image", 2, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "Black and white"}, {2, "Smart full colour"}}},
+    {"image-rollover", "Flip image", "Image", 2, 4, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Normal"}, {180, "Upside down"}}},
+    {"time-watermark", "Timestamp overlay", "Image", 2, 5, MiotType::Bool, true},
+    {"wdr-mode", "Wide dynamic range", "Image", 2, 6, MiotType::Bool, true},
+    {"glimmer-full-color", "Low-light color", "Image", 2, 7, MiotType::Bool, true},
+    {"image-distortion-correction", "Distortion correction", "Image", 2, 14, MiotType::Bool, true},
+    {"indicator-light", "Status LED", "Lights and sound", 4, 1, MiotType::Bool, true},
+    {"volume", "Speaker volume", "Lights and sound", 6, 1, MiotType::Int, true, 0, 100, 1},
+    {"recording-mode", "Recording mode", "Recording", 2, 11, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Off"}, {1, "On motion"}, {2, "Continuous"}}},
+    {"sd-total", "SD total (KB)", "Recording", 3, 2, MiotType::Int, false},
+    {"sd-free", "SD free (KB)", "Recording", 3, 3, MiotType::Int, false},
+    {"sd-used", "SD used (KB)", "Recording", 3, 4, MiotType::Int, false},
+    {"motion-detection", "Motion detection", "Detection", 5, 1, MiotType::Bool, true},
+    {"alarm-interval", "Alarm interval", "Detection", 5, 2, MiotType::Int, true, 1, 30, 1},
+    {"detection-sensitivity", "Sensitivity", "Detection", 5, 3, MiotType::Enum, true, 0, 0, 1,
+     {{0, "Low"}, {1, "Medium"}, {2, "High"}}},
+    {"human-detection", "Human detection", "Detection", 8, 6, MiotType::Bool, true},
+};
+
 // 2K Pro PTZ (chuangmi.camera.021a04), from its public specification
 // (urn:miot-spec-v2:device:camera:0000A01C:chuangmi-021a04:3) and read back from
 // a camera. Night vision counts 0 as on, as the C400 does. Storage is in KB:
@@ -578,6 +633,8 @@ const std::vector<MiotAction> kCw700sActions = {
 } // namespace
 
 const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
+    if (model == "chuangmi.camera.072ae2") return kC300DualProperties;
+    if (model == "chuangmi.camera.075ae1") return kCw100DualProperties;
     if (model == "isa.camera.cw501d") {
         return kCw501dProperties;
     }
@@ -612,6 +669,8 @@ const std::vector<MiotProperty>& cameraProperties(const std::string& model) {
 }
 
 const std::vector<MiotAction>& cameraActions(const std::string& model) {
+    if (model == "chuangmi.camera.072ae2") return kNoActions;
+    if (model == "chuangmi.camera.075ae1") return kNoActions;
     if (model == "isa.camera.cw501d") {
         return kCw501dActions;
     }
