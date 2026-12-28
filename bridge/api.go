@@ -372,6 +372,11 @@ func handleCloudRaw(request []byte) []byte {
 // (recordings.Event's kind: 0 motion, 1 person, 3 pet, 4 face, 5 known face,
 // 7 baby crying; 100 vehicle and 101 non-motor vehicle, which only the cloud
 // names; -1 anything else) and the lens it came from on a two-lens camera.
+//
+// A camera whose plugin keeps older events in the account's device data has
+// the day read from both: device data before the camera's alarm upgrade time,
+// the event list from it on. The answer then also gives that time and how many
+// events the device data had, for the log.
 func handleCameraEvents(request []byte) []byte {
 	var req struct {
 		UserID string `json:"user_id"`
@@ -391,9 +396,32 @@ func handleCameraEvents(request []byte) []byte {
 		return errResponse(err)
 	}
 
-	events, err := acc.CameraEvents(req.Did, req.Model, day.Unix(), day.AddDate(0, 0, 1).Unix())
-	if err != nil && len(events) == 0 {
-		return errResponse(err)
+	begin, end := day.Unix(), day.AddDate(0, 0, 1).Unix()
+	reply := map[string]any{}
+	split := begin // where the event list takes over from the device data
+	if keepsOlderEventsAsDeviceData(req.Model) {
+		upgrade := cameraAlarmUpgrade(acc, req.Did, req.Model)
+		split = min(max(upgrade, begin), end)
+		reply["upgrade_time"] = upgrade
+	}
+
+	var events []cloud.CameraEvent
+	var failure error
+	if split > begin {
+		older, err := acc.DeviceMotionEvents(req.Did, begin, split-1)
+		events = append(events, older...)
+		failure = err
+		reply["older_events"] = len(older)
+	}
+	if split < end {
+		newer, err := acc.CameraEvents(req.Did, req.Model, split, end)
+		events = append(events, newer...)
+		if err != nil {
+			failure = err
+		}
+	}
+	if failure != nil && len(events) == 0 {
+		return errResponse(failure)
 	}
 	out := make([]map[string]any, 0, len(events))
 	for _, e := range events {
@@ -404,7 +432,34 @@ func handleCameraEvents(request []byte) []byte {
 			"channel":  e.Channel,
 		})
 	}
-	return okResponse(map[string]any{"events": out})
+	reply["events"] = out
+	return okResponse(reply)
+}
+
+// keepsOlderEventsAsDeviceData is whether a model's Mi Home plugin reads the
+// days before the camera's alarm upgrade from the account's device data: the
+// IMILAB EC3's (1002859). Its owner in #19 saw no events at all from the event
+// list alone.
+func keepsOlderEventsAsDeviceData(model string) bool {
+	return model == "chuangmi.camera.025b02"
+}
+
+// alarmUpgrades keeps each camera's alarm upgrade time once read; it does not
+// change while the app runs, and every day opened would otherwise ask again.
+var alarmUpgrades sync.Map // did -> int64
+
+// cameraAlarmUpgrade is the camera's alarm upgrade time, read once. A failed
+// read counts as 0, every day on the event list, and is tried again next time.
+func cameraAlarmUpgrade(acc *cloud.Account, did, model string) int64 {
+	if at, ok := alarmUpgrades.Load(did); ok {
+		return at.(int64)
+	}
+	at, err := acc.CameraAlarmUpgrade(did, model)
+	if err != nil {
+		return 0
+	}
+	alarmUpgrades.Store(did, at)
+	return at
 }
 
 // cloudEventKind picks the most telling of an event's types, in Mi Home's own

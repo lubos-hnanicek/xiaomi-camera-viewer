@@ -770,6 +770,13 @@ void SdPlayer::loadEventDay(const std::string& day) {
     eventsVersion_.fetch_add(1, std::memory_order_acq_rel);
     XV_INFO("{}: {} events on {}, {} more clips marked", camera_.label(), events.size(), day,
             marked);
+    if (answer.contains("upgrade_time")) {
+        // Where the cloud splits the camera's events between its device data
+        // and the event list, worth seeing when a day comes back empty.
+        XV_INFO("{}: alarm upgrade time {}, {} of the events from device data",
+                camera_.label(), answer.value("upgrade_time", int64_t{0}),
+                answer.value("older_events", int64_t{0}));
+    }
 }
 
 std::vector<SdEvent> SdPlayer::events(int64_t from, int64_t to) const {

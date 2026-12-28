@@ -389,10 +389,15 @@ it (1002859) sends the same request and goes back to live the same way, and the
 camera chose UDP in every session of the diagnostics in issue #19, where its
 catalogue read in full. Mi Home takes its event kinds from the cloud's alarm
 event list rather than from RDT command 11, and so does the viewer, which only
-has what the camera uploaded while its alarm was on. Its
+has what the camera uploaded while its alarm was on. Like the plugin, it reads
+the days before the camera's alarm upgrade time (from
+`/miot/camera/app/v2/get/alarmSwitch`) from the account's device data instead,
+where events say only that something moved. Its
 settings come from the public
 [025b02 specification](https://home.miot-spec.com/spec/chuangmi.camera.025b02).
-SD playback and the settings were confirmed on an EC3 (issue #19); its events from the cloud have not been tested yet.
+SD playback and the settings were confirmed on an EC3 (issue #19). The event
+list alone gave that camera no events at all; reading the device data as well
+has not been tested yet.
 
 C301 files are consistently four bytes short of the size their final `mdat`
 declares. FFmpeg decodes them completely, so the missing bytes appear to be
