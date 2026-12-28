@@ -569,15 +569,26 @@ LRESULT App::handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lPar
 
     case WM_SIZE:
         if (wParam == SIZE_MINIMIZED) {
-            occluded_ = true;
+            restorePending_ = true;
+            pendingWidth_ = pendingHeight_ = 0;
+            XV_INFO("restore: minimized");
         } else {
-            occluded_ = false;
             // Resizing during the message is legal but resizing once per frame
             // keeps the swap chain and ImGui in step.
             pendingWidth_ = LOWORD(lParam);
             pendingHeight_ = HIWORD(lParam);
         }
         return 0;
+
+    case WM_DISPLAYCHANGE:
+        restorePending_ = true;
+        break;
+
+    case WM_POWERBROADCAST:
+        if (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND) {
+            restorePending_ = true;
+        }
+        break;
 
     case WM_GETMINMAXINFO:
         reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = POINT{900, 600};
@@ -1008,6 +1019,12 @@ int App::run(HINSTANCE instance, int showCommand) {
     }
 
     MSG message{};
+    unsigned displayFailures = 0;
+    bool hidden = false;
+    ULONGLONG recheckAt = 0;
+    const auto waitForWindow = [](DWORD ms) {
+        ::MsgWaitForMultipleObjectsEx(0, nullptr, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    };
     while (running_) {
         while (::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             ::TranslateMessage(&message);
@@ -1020,20 +1037,66 @@ int App::run(HINSTANCE instance, int showCommand) {
             break;
         }
 
-        if (pendingWidth_ != 0 && pendingHeight_ != 0) {
-            gpu_.resize(pendingWidth_, pendingHeight_);
-            pendingWidth_ = 0;
-            pendingHeight_ = 0;
-        }
-
-        if (occluded_) {
-            // Nothing is visible, so yield instead of spinning on an empty
-            // present that DXGI would reject anyway.
-            ::Sleep(80);
+        // WM_SIZE messages can be coalesced or arrive during Present.
+        // A stale minimize flag must never keep a visible window asleep.
+        if (::IsIconic(window_)) {
+            restorePending_ = true;
+            recheckAt = 0;
+            waitForWindow(250);
             continue;
         }
 
-        frame();
+        const bool restoring = restorePending_;
+        // Recompute the maximized frame after Windows commits the restore,
+        // with a delayed recheck for a late client-area change.
+        if (restoring) recheckAt = ::GetTickCount64() + 450;
+        const bool recheck = recheckAt && ::GetTickCount64() >= recheckAt;
+        if (recheck) recheckAt = 0;
+        if ((restoring || recheck) && !fullscreen_ && ::IsZoomed(window_)) {
+            if (!::SetWindowPos(window_, nullptr, 0, 0, 0, 0,
+                  SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                  SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOCOPYBITS)) {
+                XV_WARN("restore: frame recalculation failed {}", ::GetLastError());
+            }
+            ::InvalidateRect(window_, nullptr, FALSE);
+        }
+        if (restoring || pendingWidth_ || pendingHeight_ || recheck) {
+            RECT area{};
+            if (!::GetClientRect(window_, &area) || area.right <= 0 || area.bottom <= 0) {
+                restorePending_ = true;
+                waitForWindow(80);
+                continue;
+            }
+            // Clear before calling DXGI so a reentrant WM_SIZE survives.
+            restorePending_ = false;
+            pendingWidth_ = pendingHeight_ = 0;
+            if (restoring) XV_INFO("restore: rebuilding {}x{}", area.right, area.bottom);
+            if (!gpu_.resize(area.right, area.bottom, restoring)) {
+                restorePending_ = true;
+                ++displayFailures;
+                waitForWindow(displayFailures < 5 ? 100 : 2000);
+                continue;
+            }
+            if (::IsIconic(window_)) {
+                restorePending_ = true;
+                continue;
+            }
+        }
+
+        const HRESULT hr = frame(restoring);
+        if (FAILED(hr)) {
+            restorePending_ = true;
+            ++displayFailures;
+            waitForWindow(displayFailures < 5 ? 100 : 2000);
+        } else if (hr == DXGI_STATUS_OCCLUDED) {
+            if (!hidden) XV_INFO("restore: display occluded");
+            hidden = true;
+            waitForWindow(100);
+        } else {
+            if (restoring || hidden || displayFailures) XV_INFO("restore: frame presented");
+            hidden = false;
+            displayFailures = 0;
+        }
     }
 
     XV_INFO("shutting down");
@@ -1054,7 +1117,8 @@ int App::run(HINSTANCE instance, int showCommand) {
     return 0;
 }
 
-void App::frame() {
+HRESULT App::frame(bool restoring) {
+    if (restoring) XV_INFO("restore: refreshing UI");
     pumpTasks();
     applyPendingUiFont();
 
@@ -1144,6 +1208,7 @@ void App::frame() {
     }
 
     ImGui::Render();
+    if (restoring) XV_INFO("restore: drawing {} vertices", ImGui::GetDrawData()->TotalVtxCount);
 
     constexpr float kClear[4] = {0.06f, 0.07f, 0.08f, 1.0f};
     gpu_.beginFrame(kClear);
@@ -1155,7 +1220,7 @@ void App::frame() {
     ImGui::UpdatePlatformWindows();
     ImGui::RenderPlatformWindowsDefault();
 
-    gpu_.present(true);
+    return gpu_.present(true);
 }
 
 void App::handleGlobalKeys() {

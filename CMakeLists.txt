@@ -420,6 +420,30 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME always_on_top COMMAND always_on_top_tests)
 
+    # These smoke tests need an interactive Windows desktop and the D3D11
+    # video interfaces required by the viewer. Keep them opt-in on CI.
+    option(XV_DISPLAY_SMOKE_TESTS "Build Windows monitor and D3D11 restore smoke tests" OFF)
+    if(XV_DISPLAY_SMOKE_TESTS)
+        add_executable(monitor_restore_tests
+            tests/MonitorRestoreTests.cpp
+            src/app/Frameless.cpp)
+        target_include_directories(monitor_restore_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_compile_definitions(monitor_restore_tests PRIVATE
+            UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(monitor_restore_tests PRIVATE user32 shell32)
+        add_test(NAME monitor_restore COMMAND monitor_restore_tests)
+
+        add_executable(restore_display_tests
+            tests/RestoreDisplayTests.cpp
+            src/render/D3D11Context.cpp
+            src/app/Log.cpp)
+        target_include_directories(restore_display_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_compile_definitions(restore_display_tests PRIVATE
+            UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(restore_display_tests PRIVATE d3d11 dxgi user32)
+        add_test(NAME restore_display COMMAND restore_display_tests)
+    endif()
+
     add_executable(miot_model_tests
         tests/MiotModelTests.cpp
         src/cloud/Miot.cpp

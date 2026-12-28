@@ -27,10 +27,10 @@ public:
     void shutdown();
 
     // Recreates the backbuffer views. Call on WM_SIZE.
-    void resize(UINT width, UINT height);
+    [[nodiscard]] bool resize(UINT width, UINT height, bool force = false);
 
     void beginFrame(const float clearColor[4]);
-    void present(bool vsync);
+    [[nodiscard]] HRESULT present(bool vsync);
 
     [[nodiscard]] ID3D11Device* device() const { return device_.Get(); }
     [[nodiscard]] ID3D11DeviceContext* context() const { return context_.Get(); }
