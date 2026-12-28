@@ -85,12 +85,12 @@ int main() {
         assert(pro.fastSpeeds);
 
         // The EC3 is fixed and gets the 2K Pro's request, but not its event
-        // index, which Mi Home reads from the cloud for this model.
+        // index: Mi Home reads its detections from the cloud.
         const xv::SdPlaybackQuirks ec3 = xv::sdPlaybackQuirks("chuangmi.camera.025b02");
         assert(ec3.transport.empty());
         assert(!ec3.autoSwitchToLive);
         assert(ec3.seeksInClip && ec3.resumeLiveOnStop && ec3.fastSpeeds);
-        assert(!ec3.eventKinds);
+        assert(!ec3.eventKinds && ec3.cloudEvents && ec3.knowsEventKinds());
 
         const xv::SdPlaybackQuirks cw400 = xv::sdPlaybackQuirks("isa.camera.hlc8a");
         assert(cw400.transport == "tcp");

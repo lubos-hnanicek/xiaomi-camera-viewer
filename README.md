@@ -387,11 +387,12 @@ The IMILAB EC3 (`chuangmi.camera.025b02`), a fixed outdoor camera, is offered
 the same playback as the 2K Pro PTZ except the event index. Mi Home's plugin for
 it (1002859) sends the same request and goes back to live the same way, and the
 camera chose UDP in every session of the diagnostics in issue #19, where its
-catalogue read in full. Mi Home takes its event kinds from the cloud rather than
-from RDT command 11, so its clips carry only the catalogue's event flag. Its
+catalogue read in full. Mi Home takes its event kinds from the cloud's alarm
+event list rather than from RDT command 11, and so does the viewer, which only
+has what the camera uploaded while its alarm was on. Its
 settings come from the public
 [025b02 specification](https://home.miot-spec.com/spec/chuangmi.camera.025b02).
-None of this has been tested on an EC3 yet.
+SD playback and the settings were confirmed on an EC3 (issue #19); its events from the cloud have not been tested yet.
 
 C301 files are consistently four bytes short of the size their final `mdat`
 declares. FFmpeg decodes them completely, so the missing bytes appear to be

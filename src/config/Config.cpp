@@ -198,9 +198,9 @@ SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
         quirks.eventKinds = true;
         quirks.fastSpeeds = true;
     } else if (isEc3(model)) {
-        // Not measured on hardware. In issue #19's diagnostics the camera chose
-        // UDP for every session and its index (about 9,600 clips) read over
-        // it. Mi Home's plugin (1002859) asks it for a clip with
+        // Confirmed on a camera in issue #19, whose diagnostics showed it
+        // choosing UDP for every session and its index (about 9,600 clips)
+        // reading over it. Mi Home's plugin (1002859) asks it for a clip with
         // autoswitchtolive 0, offset and a speed of 1, 4 or 16, and goes back
         // to live with a media start, as it does the 2K Pro. It takes the kind
         // of each event from the cloud, not from RDT command 11.
@@ -209,6 +209,7 @@ SdPlaybackQuirks sdPlaybackQuirks(const std::string& model) {
         quirks.seeksInClip = true;
         quirks.resumeLiveOnStop = true;
         quirks.fastSpeeds = true;
+        quirks.cloudEvents = true;
     }
     return quirks;
 }
