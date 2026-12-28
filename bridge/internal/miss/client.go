@@ -86,6 +86,7 @@ const (
 	Model500DH  = "isa.camera.500dh" // CW500, dual lens
 	ModelCW501D = "isa.camera.cw501d" // CW501D, dual lens
 	Model700SA  = "isa.camera.700sa" // CW700S, hybrid-zoom dual sensor
+	Model068AC1 = "chuangmi.camera.068ac1" // IMILAB EC6 Dual Pro
 	ModelMod11  = "mxiang.camera.mod11"
 	ModelMoc001 = "mxiang.camera.moc001" // CW300, China
 	ModelMoc006 = "mxiang.camera.moc006" // CW300, global/EU
@@ -267,6 +268,11 @@ func resolveQuality(model, quality string) string {
 			// profile 2 (the external go2rtc deployment's default, and this bridge's
 			// old default) gives only 848x480, profile 3 gives the full 2560x1440.
 			return "3"
+		case Model068AC1:
+			// Mi Home's plugin (1018838) asks the EC6 Dual Pro for 3 when its
+			// quality is set to the top one, and always while recording. Its
+			// auto (0) gave 864x480 in #19's diagnostics. Not yet measured.
+			return "3"
 		case ModelMoc001, Model700SA:
 			// A working CW300 go2rtc deployment uses its default profile, and
 			// upstream also leaves the untested CW700S at that default. Keep
@@ -292,6 +298,12 @@ func (c *Client) StopMedia() error {
 
 func (c *Client) StartAudio() error {
 	return c.writeCommand(command(cmdAudioStart, ""))
+}
+
+// StopAudio stops the microphone stream. Mi Home sends it beside the video
+// stop when it pauses a recording.
+func (c *Client) StopAudio() error {
+	return c.writeCommand(command(cmdAudioStop, ""))
 }
 
 // Motor operations, as accepted by the CW400 and CW500. Each one moves the lens

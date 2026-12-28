@@ -58,6 +58,58 @@ int main() {
     assert(supportsSdPlayback("isa.camera.hlc8a"));
     assert(!supportsSdPlayback("xiaomi.camera.unverified"));
 
+    // The 2K Pro PTZ is single-lens, channel 0, and played the way Mi Home's
+    // plugin plays it: over UDP (it offers nothing else), autoswitchtolive 0,
+    // starting inside a clip, and leaving by a media stop and start. The
+    // verified models keep the request they were verified with.
+    assert(xv::isPtz2kPro("chuangmi.camera.021a04"));
+    assert(!xv::isPtz2kPro("chuangmi.camera.021"));
+    assert(!isDualLens("chuangmi.camera.021a04"));
+    assert(sdRecordingChannel("chuangmi.camera.021a04", "") == 0);
+    assert(supportsSdPlayback("chuangmi.camera.021a04"));
+    assert(hasMotor("chuangmi.camera.021a04"));
+    assert(xv::ptzRepeatMs("chuangmi.camera.021a04") == 200);
+    assert(xv::ptzRepeatMs("isa.camera.hlc8a") == 300);
+    {
+        const xv::SdPlaybackQuirks pro = xv::sdPlaybackQuirks("chuangmi.camera.021a04");
+        assert(pro.transport.empty());
+        assert(!pro.autoSwitchToLive);
+        assert(pro.seeksInClip);
+        assert(pro.resumeLiveOnStop);
+        assert(pro.eventKinds);
+        assert(pro.fastSpeeds);
+
+        const xv::SdPlaybackQuirks cw400 = xv::sdPlaybackQuirks("isa.camera.hlc8a");
+        assert(cw400.transport == "tcp");
+        assert(cw400.autoSwitchToLive);
+        assert(!cw400.seeksInClip);
+        assert(!cw400.resumeLiveOnStop);
+        assert(!cw400.fastSpeeds);
+    }
+
+    // EC6 Dual Pro: the pan-tilt lens with its pad and the 2K Pro's playback
+    // request shape over TCP on channel 0, and the fixed lens as a second tile
+    // that records on channel 10 and cannot be turned.
+    assert(xv::isEc6Dual("chuangmi.camera.068ac1"));
+    assert(isDualLens("chuangmi.camera.068ac1"));
+    assert(hasMotor("chuangmi.camera.068ac1"));
+    assert(supportsSdPlayback("chuangmi.camera.068ac1"));
+    assert(sdRecordingChannel("chuangmi.camera.068ac1", "") == 0);
+    assert(sdRecordingChannel("chuangmi.camera.068ac1", "1") == 10);
+    {
+        xv::CameraConfig ec6;
+        ec6.model = "chuangmi.camera.068ac1";
+        assert(ec6.motorised());
+        ec6.channel = "1";
+        assert(!ec6.motorised());
+    }
+    {
+        const xv::SdPlaybackQuirks ec6 = xv::sdPlaybackQuirks("chuangmi.camera.068ac1");
+        assert(ec6.transport == "tcp");
+        assert(!ec6.autoSwitchToLive && ec6.seeksInClip && ec6.fastSpeeds);
+        assert(!ec6.resumeLiveOnStop && !ec6.eventKinds && ec6.cloudEvents);
+    }
+
     assert(isC500("mxiang.camera.c500en"));
     assert(hasMotor("mxiang.camera.c500en"));
     assert(!hasMotor("xiaomi.camera.unverified"));

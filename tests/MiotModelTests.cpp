@@ -90,6 +90,39 @@ int main() {
     assert(action(cameraActions("isa.camera.cw501d"), "sd-format")->siid == 4);
     assert(property(cameraProperties("isa.camera.500dh"), "box-switch") != nullptr);
 
+    {
+        // The 2K Pro PTZ has its own table: night vision counts 0 as on, the
+        // storage is in KB, and there is no pan-and-tilt service to list.
+        const auto& pro = cameraProperties("chuangmi.camera.021a04");
+        assert(!pro.empty());
+        const MiotProperty* night = property(pro, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(night->options.size() == 3 && night->options[0].value == 0 &&
+               std::string_view(night->options[0].label) == "On");
+        const MiotProperty* total = property(pro, "sd-total");
+        assert(total != nullptr && total->unit == MiotUnit::Kibibytes);
+        assert(property(pro, "hl-get-location") == nullptr);
+        assert(action(cameraActions("chuangmi.camera.021a04"), "sd-format") != nullptr);
+    }
+
+    {
+        // The EC6 Dual Pro has its own table: night vision counts 0 as auto,
+        // the card is siid 3, and each lens has a power switch in siid 20.
+        const auto& ec6 = cameraProperties("chuangmi.camera.068ac1");
+        assert(!ec6.empty());
+        const MiotProperty* night = property(ec6, "night-shot");
+        assert(night != nullptr && night->siid == 2 && night->piid == 3);
+        assert(night->options.size() == 3 && night->options[0].value == 0 &&
+               std::string_view(night->options[0].label) == "Auto");
+        assert(property(ec6, "sd-total")->siid == 3);
+        assert(property(ec6, "dome-switch")->siid == 20 && property(ec6, "dome-switch")->piid == 5);
+        assert(property(ec6, "box-switch")->piid == 4);
+        assert(property(ec6, "on")->siid == 2 && property(ec6, "motion-detection")->siid == 5);
+        const MiotAction* calibrate = action(cameraActions("chuangmi.camera.068ac1"), "ptz-calibrate");
+        assert(calibrate != nullptr && calibrate->siid == 2 && calibrate->aiid == 3);
+        assert(action(cameraActions("chuangmi.camera.068ac1"), "sd-format")->siid == 3);
+    }
+
     assert(cameraProperties("xiaomi.camera.unverified").empty());
     assert(cameraActions("xiaomi.camera.unverified").empty());
     return 0;

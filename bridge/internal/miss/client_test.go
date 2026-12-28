@@ -43,6 +43,10 @@ func TestResolveQuality(t *testing.T) {
 		// No hardware profile sweep has been published for the CW700S. Keep the
 		// ordinary MISS default until scripts/probe-quality.ps1 can measure one.
 		{"cw700s hd", Model700SA, "hd", "2"},
+
+		// Mi Home's plugin asks the EC6 Dual Pro for 3 as its top quality.
+		{"ec6 dual hd", Model068AC1, "hd", "3"},
+		{"ec6 dual default", Model068AC1, "", "3"},
 		{"cw700s default", Model700SA, "", "2"},
 
 		// sd and auto are not model specific, even for the odd models.
