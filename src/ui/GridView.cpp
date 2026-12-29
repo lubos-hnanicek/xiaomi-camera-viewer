@@ -238,16 +238,18 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             ImGui::EndDragDropSource();
         }
 
-        // Footer: name on the left, live state and resolution on the right.
+        // Footer: name on the left, resolution and current receive rate on the right.
         ImGui::SetCursorScreenPos(ImVec2(tileOrigin.x + 8.0f, tileOrigin.y + videoHeight + 4.0f));
         ImGui::BeginGroup();
         ui::statusBadge(stream.config.label().c_str(), static_cast<int>(status.state));
         ImGui::EndGroup();
 
         std::string detail;
-        if (status.state == StreamState::Streaming && status.width > 0) {
-            detail = std::format("{}x{}  {}", status.width, status.height,
-                                 ui::humanBytes(status.bytesReceived));
+        if (status.state == StreamState::Streaming) {
+            const std::string rate = status.receiveKBps
+                ? std::format("{:.0f} KB/s", *status.receiveKBps) : "-- KB/s";
+            detail = status.width > 0
+                ? std::format("{}x{}  {}", status.width, status.height, rate) : rate;
         } else {
             detail = status.message;
         }
@@ -301,6 +303,12 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             }
             if (!detail.empty()) {
                 ImGui::TextColored(theme::kMuted, "%s", detail.c_str());
+                if (status.state == StreamState::Streaming) {
+                    ImGui::SetItemTooltip(
+                        "Received media payload (2-second average; 1 KB = 1024 B).\n"
+                        "Network overhead is not included.\nTotal received: %s",
+                        ui::humanBytes(status.bytesReceived).c_str());
+                }
             }
         }
 

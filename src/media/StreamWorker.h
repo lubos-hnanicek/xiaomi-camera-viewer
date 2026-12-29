@@ -16,6 +16,7 @@
 #include "media/AudioPlayer.h"
 #include "media/GlobalRecorder.h"
 #include "media/RawVideoCapture.h"
+#include "media/ReceiveRate.h"
 #include "media/Recorder.h"
 #include "media/VideoDecoder.h"
 #include "render/VideoFrameTexture.h"
@@ -67,6 +68,9 @@ public:
         uint64_t framesDecoded = 0;
         uint64_t framesReceived = 0;
         uint64_t bytesReceived = 0;
+        // KB/s (1024 bytes), measured from the delivered media payload.
+        // Empty while connecting or until the first sample window completes.
+        std::optional<double> receiveKBps;
         uint64_t dropped = 0;
         int width = 0;
         int height = 0;
@@ -194,6 +198,7 @@ private:
 
     mutable std::mutex statusMutex_;
     Status status_;
+    mutable ReceiveRate receiveRate_; // protected by statusMutex_
 
     // Handoff slot for the newest decoded frame.
     std::mutex frameMutex_;
