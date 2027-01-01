@@ -1,4 +1,5 @@
 #include "ui/Views.h"
+#include "ui/VideoZoom.h"
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -438,16 +439,6 @@ void useMipSampler(const ImDrawList*, const ImDrawCmd* command) {
     }
 }
 
-struct SdZoomState {
-    bool active = false;
-    ImVec2 center = ImVec2(0.5f, 0.5f);
-};
-
-SdZoomState& sdZoomState() {
-    static SdZoomState state;
-    return state;
-}
-
 struct SdSeekState {
     bool dragging = false;
     int64_t preview = 0;
@@ -602,18 +593,13 @@ void drawPicture(App& app, float height) {
     SdPlayer& player = app.sdPlayer();
     const SdPlayer::Status status = player.status();
 
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
-        ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-        sdZoomState().active = false;
-    }
-
-    if (ImGui::BeginChild("##sd-picture", ImVec2(0, height), ImGuiChildFlags_Borders)) {
+    if (ImGui::BeginChild("##sd-picture", ImVec2(0, height), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollWithMouse)) {
         const ImVec2 tileOrigin = ImGui::GetCursorScreenPos();
         const ImVec2 area = ImGui::GetContentRegionAvail();
 
         player.present(app.gpu(), app.sdTexture());
         ID3D11ShaderResourceView* view = app.sdTexture().view();
-        bool zoomActive = false;
+        bool zoomActive = false, zoomReset = false;
 
         if (view == nullptr) {
             const char* note = "Waiting for the camera";
@@ -635,45 +621,18 @@ void drawPicture(App& app, float height) {
             const ImVec2 imageOrigin(tileOrigin.x + offset.x, tileOrigin.y + offset.y);
             const ImVec2 imageEnd(imageOrigin.x + drawSize.x, imageOrigin.y + drawSize.y);
             const bool imageHovered = ImGui::IsMouseHoveringRect(imageOrigin, imageEnd);
-            ImGuiIO& io = ImGui::GetIO();
-            SdZoomState& zoom = sdZoomState();
-
-            const float factor = app.config().liveViewZoom;
-            const float visibleSpan = 1.0f / factor;
-            const float halfSpan = visibleSpan * 0.5f;
-
-            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right) && factor > 1.0f) {
-                zoom.active = true;
-                const float pointerX =
-                    std::clamp((io.MousePos.x - imageOrigin.x) / drawSize.x, 0.0f, 1.0f);
-                const float pointerY =
-                    std::clamp((io.MousePos.y - imageOrigin.y) / drawSize.y, 0.0f, 1.0f);
-                zoom.center.x = pointerX + (0.5f - pointerX) * visibleSpan;
-                zoom.center.y = pointerY + (0.5f - pointerY) * visibleSpan;
-            }
-
-            zoomActive = zoom.active && ImGui::IsMouseDown(ImGuiMouseButton_Right);
-            if (zoomActive) {
-                if (!ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-                    zoom.center.x -= io.MouseDelta.x * visibleSpan / drawSize.x;
-                    zoom.center.y -= io.MouseDelta.y * visibleSpan / drawSize.y;
-                }
-                zoom.center.x = std::clamp(zoom.center.x, halfSpan, 1.0f - halfSpan);
-                zoom.center.y = std::clamp(zoom.center.y, halfSpan, 1.0f - halfSpan);
-            }
-
-            const ImVec2 uv0 = zoomActive
-                                   ? ImVec2(zoom.center.x - halfSpan, zoom.center.y - halfSpan)
-                                   : ImVec2(0.0f, 0.0f);
-            const ImVec2 uv1 = zoomActive
-                                   ? ImVec2(zoom.center.x + halfSpan, zoom.center.y + halfSpan)
-                                   : ImVec2(1.0f, 1.0f);
+            const auto crop = videoZoom("sd/" + player.camera().did + "/" + player.camera().channel,
+                                        imageOrigin, drawSize, app.config().liveViewZoom,
+                                        imageHovered && ImGui::IsWindowHovered(), zoomReset);
+            zoomActive = crop.scale > 1.f;
+            const ImVec2 uv0(crop.x, crop.y), uv1(crop.x + crop.span(), crop.y + crop.span());
 
             ImGui::SetCursorScreenPos(imageOrigin);
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
             ImGui::Image(reinterpret_cast<ImTextureID>(view), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+            zoomBadge(imageOrigin, crop.scale);
 
             if (imageHovered) {
                 ImGui::SetMouseCursor(zoomActive ? ImGuiMouseCursor_ResizeAll

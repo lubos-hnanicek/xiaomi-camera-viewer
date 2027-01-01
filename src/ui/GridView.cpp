@@ -1,4 +1,5 @@
 #include "ui/Views.h"
+#include "ui/VideoZoom.h"
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -60,17 +61,7 @@ std::string humanBytes(unsigned long long bytes) {
 
 namespace {
 
-struct LiveViewZoomState {
-    int tile = -1;
-    ImVec2 center = ImVec2(0.5f, 0.5f);
-};
-
 constexpr char kCameraTilePayload[] = "XiaomiViewerCameraTile";
-
-LiveViewZoomState& liveViewZoomState() {
-    static LiveViewZoomState state;
-    return state;
-}
 
 void useMipSampler(const ImDrawList*, const ImDrawCmd* command) {
     auto* renderState =
@@ -145,7 +136,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
 
         constexpr float kFooterHeight = 26.0f;
         const float videoHeight = std::max(available.y - kFooterHeight, 1.0f);
-        bool zoomActive = false;
+        bool zoomActive = false, zoomReset = false;
 
         if (stream.texture.ready()) {
             ImVec2 drawSize;
@@ -156,55 +147,18 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
             const ImVec2 imageOrigin(tileOrigin.x + offset.x, tileOrigin.y + offset.y);
             const ImVec2 imageEnd(imageOrigin.x + drawSize.x, imageOrigin.y + drawSize.y);
             const bool imageHovered = ImGui::IsMouseHoveringRect(imageOrigin, imageEnd);
-            ImGuiIO& io = ImGui::GetIO();
-            LiveViewZoomState& zoom = liveViewZoomState();
-
-            const float factor = app.config().liveViewZoom;
-            const float visibleSpan = 1.0f / factor;
-            const float halfSpan = visibleSpan * 0.5f;
-
-            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-                app.setSelected(static_cast<int>(index));
-
-                if (factor > 1.0f) {
-                    zoom.tile = static_cast<int>(index);
-
-                    // Keep the point under the cursor in the same place when the
-                    // magnification starts, except where an image edge prevents it.
-                    const float pointerX =
-                        std::clamp((io.MousePos.x - imageOrigin.x) / drawSize.x, 0.0f, 1.0f);
-                    const float pointerY =
-                        std::clamp((io.MousePos.y - imageOrigin.y) / drawSize.y, 0.0f, 1.0f);
-                    zoom.center.x = pointerX + (0.5f - pointerX) * visibleSpan;
-                    zoom.center.y = pointerY + (0.5f - pointerY) * visibleSpan;
-                }
-            }
-
-            zoomActive = zoom.tile == static_cast<int>(index) &&
-                         ImGui::IsMouseDown(ImGuiMouseButton_Right);
-            if (zoomActive) {
-                // Dragging moves the picture with the mouse. Scaling by the UV
-                // span makes the movement feel the same at every zoom factor.
-                if (!ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-                    zoom.center.x -= io.MouseDelta.x * visibleSpan / drawSize.x;
-                    zoom.center.y -= io.MouseDelta.y * visibleSpan / drawSize.y;
-                }
-                zoom.center.x = std::clamp(zoom.center.x, halfSpan, 1.0f - halfSpan);
-                zoom.center.y = std::clamp(zoom.center.y, halfSpan, 1.0f - halfSpan);
-            }
-
-            const ImVec2 uv0 = zoomActive
-                                   ? ImVec2(zoom.center.x - halfSpan, zoom.center.y - halfSpan)
-                                   : ImVec2(0.0f, 0.0f);
-            const ImVec2 uv1 = zoomActive
-                                   ? ImVec2(zoom.center.x + halfSpan, zoom.center.y + halfSpan)
-                                   : ImVec2(1.0f, 1.0f);
+            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) app.setSelected(static_cast<int>(index));
+            const auto crop = videoZoom("grid/" + stream.config.did + "/" + stream.config.channel, imageOrigin, drawSize,
+                                        app.config().liveViewZoom, imageHovered && ImGui::IsWindowHovered(), zoomReset);
+            zoomActive = crop.scale > 1.f;
+            const ImVec2 uv0(crop.x, crop.y), uv1(crop.x + crop.span(), crop.y + crop.span());
 
             ImGui::SetCursorScreenPos(imageOrigin);
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
             ImGui::Image(reinterpret_cast<ImTextureID>(stream.texture.view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+            zoomBadge(imageOrigin, crop.scale);
         } else {
             const char* note = !stream.config.enabled ? "Disabled"
                                : status.state == StreamState::Failed
@@ -227,7 +181,7 @@ void drawTile(App& app, size_t index, CameraStream& stream, ImVec2 size, bool fo
         if (ImGui::IsItemClicked()) {
             app.setSelected(static_cast<int>(index));
         }
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        if (!zoomReset && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             app.setSelected(static_cast<int>(index));
             app.setFullscreenTile(!app.fullscreenTile());
         }
@@ -505,11 +459,6 @@ void drawGridView(App& app) {
 
     // A fresh press starts with no owner; the tile under it may claim the zoom
     // below. This also clears stale state after leaving and returning to the grid.
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
-        ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-        liveViewZoomState().tile = -1;
-    }
-
     // The toolbar has nowhere useful to go once the window itself has no menu
     // bar either, so fullscreen drops it too rather than leaving one lone bar
     // floating over the picture it was supposed to get out of the way of.
