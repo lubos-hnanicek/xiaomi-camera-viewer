@@ -130,6 +130,7 @@ struct AppConfig {
     bool alwaysOnTop = false;
     WindowPlacement window;
     float uiScale = 1.0f;
+    bool uiSpanish = false;
     UiFont uiFont = UiFont::ProggyVector;
     std::string uiFontName = "ProggyVector";
     float uiFontSize = 15.0f;
