@@ -1,4 +1,5 @@
 #include "ui/Views.h"
+#include "ui/SavedViews.h"
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -422,6 +423,74 @@ void handleKeys(App& app, size_t reachable) {
     }
 }
 
+static void savedViews(App& app) {
+    static int confirm=-1;
+    static std::string message;
+    if(ImGui::Button("Views")) {
+        confirm=-1;
+        message.clear();
+        ImGui::OpenPopup("##saved-views");
+    }
+    if(!ImGui::BeginPopup("##saved-views")) return;
+    auto& cfg=app.config();
+    auto& streams=app.streams();
+    const bool ready=!streams.empty() && streams.size()==cfg.cameras.size();
+    ImGui::TextDisabled("%s","Alt + drag to reorder");
+    ImGui::Separator();
+    for(int i=1;i<=3;++i) {
+        ImGui::PushID(i);
+        auto path=AppConfig::directory()/std::format(L"grid-view-{}.json",i);
+        std::error_code ec;
+        bool exists=std::filesystem::exists(path,ec);
+        ImGui::Text("View %d",i);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!ready || !exists || app.globalRecordingActive());
+        if(ImGui::Button("Load")) {
+            confirm=-1;
+            auto j=saved::read(path);
+            auto p=saved::resolve(j,cfg.cameras);
+            if(p.order.empty()) {
+                message="Invalid view or no matching cameras";
+            } else {
+                auto next=cfg;
+                for(size_t n=0;n<p.order.size();++n) next.cameras[n]=cfg.cameras[p.order[n]];
+                next.layout=p.layout;
+                std::vector<std::unique_ptr<CameraStream>> reordered;
+                reordered.reserve(streams.size());
+                if(next.save()) {
+                    for(auto n:p.order) reordered.push_back(std::move(streams[n]));
+                    streams.swap(reordered);
+                    cfg.cameras.swap(next.cameras);
+                    cfg.layout=p.layout;
+                    app.setSelected(p.selected);
+                    app.setFullscreenTile(p.focus);
+                    ImGui::CloseCurrentPopup();
+                } else message="Cannot save configuration";
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!ready);
+        if(ImGui::Button(confirm==i ? ("Confirm") :
+                         exists ? ("Replace") : ("Save"))) {
+            if(exists && confirm!=i) {
+                confirm=i;
+                message="Press Confirm to overwrite";
+            } else {
+                auto j=saved::snapshot(cfg.cameras,cfg.layout,app.selected(),app.fullscreenTile());
+                message=saved::write(path,j) ? ("View saved") :
+                    ("Save failed");
+                confirm=-1;
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    if(app.globalRecordingActive()) ImGui::TextDisabled("%s","Loading disabled during global REC");
+    if(!message.empty()) ImGui::TextUnformatted(message.c_str());
+    ImGui::EndPopup();
+}
+
 void drawToolbar(App& app) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 8));
     if (ImGui::BeginChild("##toolbar", ImVec2(0, 0),
@@ -441,6 +510,8 @@ void drawToolbar(App& app) {
         ImGui::Dummy(ImVec2(12, 0));
         ImGui::SameLine();
 
+        savedViews(app);
+        ImGui::SameLine();
         bool fullscreen = app.fullscreenTile();
         if (ImGui::Checkbox("Focus one tile", &fullscreen)) {
             app.setFullscreenTile(fullscreen);
