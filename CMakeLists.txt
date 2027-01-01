@@ -154,6 +154,7 @@ add_executable(XiaomiViewer WIN32
     src/app/Frameless.cpp
     src/app/Log.cpp
     src/app/ProgramUpdate.cpp
+    src/app/ProcessMetrics.cpp
     src/app/SingleInstance.cpp
     src/app/Theme.cpp
     src/bridge/Bridge.cpp
@@ -228,6 +229,8 @@ target_link_libraries(XiaomiViewer PRIVATE
     advapi32       # Windows font catalog registry
     windowscodecs  # WIC, to decode the sign-in captcha
     ole32          # WASAPI, to play the camera's audio
+    pdh            # Per-process GPU Engine performance counters
+    psapi          # Process working set
     shlwapi
     shell32)
 
@@ -363,6 +366,18 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/update-program.ps1"
             "$<TARGET_FILE_DIR:program_update_native_tests>")
     add_test(NAME program_update_native COMMAND program_update_native_tests)
+
+    add_executable(process_metrics_tests
+        tests/ProcessMetricsTests.cpp
+        src/app/ProcessMetrics.cpp)
+    target_include_directories(process_metrics_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(process_metrics_tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(process_metrics_tests PRIVATE pdh psapi)
+    if(MSVC)
+        target_compile_options(process_metrics_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME process_metrics COMMAND process_metrics_tests)
 
     add_executable(recording_timeline_tests
         tests/RecordingTimelineTests.cpp)
