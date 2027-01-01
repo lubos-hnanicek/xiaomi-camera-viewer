@@ -129,9 +129,58 @@ func FileRequest(timestamp, channel uint32) []byte {
 	return payload
 }
 
+// SecondaryFileRequest uses the longer, channel-bearing layout. The
+// extra words are zero; actual C300 firmware acceptance is experimental.
+// Never fall back to the short primary-channel request.
+func SecondaryFileRequest(timestamp uint32) []byte {
+	payload := make([]byte, 24)
+	binary.LittleEndian.PutUint32(payload[0:], timestamp)
+	binary.LittleEndian.PutUint32(payload[8:], 10)
+	return payload
+}
+
 // LooksLikeMP4 reports whether an RDT file reply contains an ISO-BMFF payload.
 func LooksLikeMP4(payload []byte) bool {
 	return bytes.Contains(payload, []byte("ftyp"))
+}
+
+// CompleteMP4 validates top-level ISO-BMFF box boundaries. The experimental
+// remote path refuses truncated or indefinite-size replies rather than saving
+// arbitrary data. This does not prove that the video decodes.
+func CompleteMP4(body []byte) bool {
+	if len(body) < 16 || string(body[4:8]) != "ftyp" {
+		return false
+	}
+	var moov, mdat bool
+	for off := 0; off < len(body); {
+		if len(body)-off < 8 {
+			return false
+		}
+		size := uint64(binary.BigEndian.Uint32(body[off:]))
+		kind := string(body[off+4 : off+8])
+		header := uint64(8)
+		if size == 1 {
+			if len(body)-off < 16 {
+				return false
+			}
+			size = binary.BigEndian.Uint64(body[off+8:])
+			header = 16
+		}
+		if size < header || size > uint64(len(body)-off) {
+			return false
+		}
+		if kind == "ftyp" && size < header+8 {
+			return false
+		}
+		if kind == "moov" && size > header {
+			moov = true
+		}
+		if kind == "mdat" && size > header {
+			mdat = true
+		}
+		off += int(size)
+	}
+	return moov && mdat
 }
 
 // MP4FromRDT returns the ISO-BMFF payload inside an RDT file reply.

@@ -358,3 +358,48 @@ func indexOf(haystack, needle string) int {
 	}
 	return -1
 }
+
+func TestCompleteMP4(t *testing.T) {
+	box := func(kind string, length int) []byte {
+		b := binary.BigEndian.AppendUint32(nil, uint32(length+8))
+		b = append(b, kind...)
+		return append(b, make([]byte, length)...)
+	}
+	ftyp, moov, mdat := box("ftyp", 8), box("moov", 8), box("mdat", 32)
+	join := func(parts ...[]byte) []byte {
+		var b []byte
+		for _, p := range parts {
+			b = append(b, p...)
+		}
+		return b
+	}
+	valid := join(ftyp, moov, mdat)
+	extended := binary.BigEndian.AppendUint32(nil, 1)
+	extended = append(extended, "mdat"...)
+	extended = binary.BigEndian.AppendUint64(extended, 24)
+	extended = append(extended, make([]byte, 8)...)
+	for _, v := range [][]byte{valid, join(ftyp, mdat, moov), join(ftyp, moov, extended)} {
+		if !CompleteMP4(v) {
+			t.Fatal("valid top-level structure rejected")
+		}
+	}
+	zero := append([]byte(nil), mdat...)
+	binary.BigEndian.PutUint32(zero, 0)
+	for _, v := range [][]byte{nil, valid[:len(valid)-1], join(valid, []byte{0}), join(ftyp, mdat), join(ftyp, moov), join(ftyp, moov, zero), join(ftyp, moov, extended[:16])} {
+		if CompleteMP4(v) {
+			t.Fatal("incomplete or invalid structure accepted")
+		}
+	}
+}
+
+func TestSecondaryFileRequest(t *testing.T) {
+	p := SecondaryFileRequest(0x12345678)
+	if len(p) != 24 || p[0] != 0x78 || p[1] != 0x56 || p[2] != 0x34 || p[3] != 0x12 || p[8] != 10 {
+		t.Fatalf("bad secondary file payload: %x", p)
+	}
+	for i, b := range p {
+		if i >= 4 && i != 8 && b != 0 {
+			t.Fatalf("unexpected word at %d: %x", i, p)
+		}
+	}
+}

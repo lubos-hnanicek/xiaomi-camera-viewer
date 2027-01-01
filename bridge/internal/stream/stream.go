@@ -594,6 +594,16 @@ const fileTimeout = 60 * time.Second
 // transfer as "the camera no longer has that recording". Failure is now an
 // error with how far the transfer got; the player shows that string.
 func (s *Session) FetchRecording(start int64, channel uint32) ([]byte, error) {
+    return s.fetchRecording(start, channel, false)
+}
+
+// FetchSecondaryRecording is opt-in. The caller must validate the exact start
+// against the secondary index and ensure the camera supports this layout.
+func (s *Session) FetchSecondaryRecording(start int64) ([]byte, error) {
+    return s.fetchRecording(start, 10, true)
+}
+
+func (s *Session) fetchRecording(start int64, channel uint32, strict bool) ([]byte, error) {
 	if start <= 0 || start > int64(^uint32(0)) {
 		return nil, fmt.Errorf("stream: recording start %d is not a valid timestamp", start)
 	}
@@ -606,15 +616,19 @@ func (s *Session) FetchRecording(start int64, channel uint32) ([]byte, error) {
 	// file reply is mixed into them.
 	time.Sleep(rdtPollInterval + 5*time.Millisecond)
 
+	request := recordings.FileRequest(uint32(start), channel)
+	if strict { request = recordings.SecondaryFileRequest(uint32(start)) }
 	if err := s.mediaClient().SendRDT(
 		recordings.FileCommand,
-		recordings.FileRequest(uint32(start), channel),
+		request,
 	); err != nil {
 		return nil, fmt.Errorf("stream: ask for the recording file: %w", err)
 	}
 
-	deadline := time.Now().Add(fileTimeout)
-	ackDeadline := time.Now().Add(fileAckWait)
+	transferTimeout, ackWait := fileTimeout, fileAckWait
+	if strict { transferTimeout, ackWait = 90*time.Second, 20*time.Second }
+	deadline := time.Now().Add(transferTimeout)
+	ackDeadline := time.Now().Add(ackWait)
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 
@@ -628,7 +642,7 @@ func (s *Session) FetchRecording(start int64, channel uint32) ([]byte, error) {
 				largest = len(msg.Payload)
 			}
 			body := recordings.MP4FromRDT(msg.Payload)
-			if recordings.LooksLikeMP4(body) || len(body) > 4096 {
+			if (strict && recordings.CompleteMP4(body)) || (!strict && (recordings.LooksLikeMP4(body) || len(body) > 4096)) {
 				return body, nil
 			}
 
@@ -641,13 +655,14 @@ func (s *Session) FetchRecording(start int64, channel uint32) ([]byte, error) {
 				return nil, fmt.Errorf(
 					"stream: camera acknowledged the request but sent no file (%s)", sizes)
 			}
+			if strict && recordings.CompleteMP4(body) { return body, nil }
 			if time.Now().After(deadline) {
-				if recordings.LooksLikeMP4(body) && len(body) > 4096 {
+				if !strict && recordings.LooksLikeMP4(body) && len(body) > 4096 {
 					return body, nil
 				}
 				return nil, fmt.Errorf(
 					"stream: no recording file after %s (%d replies, %s, %d chunks)",
-					fileTimeout, n, sizes, s.scrapeChunks())
+					transferTimeout, n, sizes, s.scrapeChunks())
 			}
 
 		case <-s.done:
