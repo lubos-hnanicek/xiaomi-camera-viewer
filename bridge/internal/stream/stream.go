@@ -50,6 +50,7 @@ type Frame struct {
 
 // Config describes one session.
 type Config struct {
+	Talk bool // explicit per-session opt-in; disabled by default.
 	Host      string
 	Transport string
 	Model     string
@@ -89,6 +90,8 @@ type reply struct {
 }
 
 type Session struct {
+	talkEnabled bool
+	remoteVoice remoteVoiceGate
 	client *miss.Client
 	shared *sharedPhysical
 
@@ -181,6 +184,7 @@ func Open(cfg Config) (*Session, error) {
 
 	s := &Session{
 		client:     client,
+		talkEnabled: cfg.Talk,
 		wantAudio:  cfg.Audio,
 		channel:    cfg.Channel,
 		quality:    cfg.Quality,
@@ -918,6 +922,9 @@ func (s *Session) mediaClient() *miss.Client {
 // Close tears the session down and unblocks any waiting Read.
 func (s *Session) Close() {
 	s.closeOnce.Do(func() {
+		if s.talkEnabled {
+			s.remoteVoice.close(s.mediaClient().Speaker)
+		}
 		close(s.done)
 		if s.shared != nil {
 			s.shared.detach(s)
@@ -982,4 +989,14 @@ func scanAnnexB(b []byte, match func(nal byte) bool) bool {
 		i = start
 	}
 	return false
+}
+
+
+// Speaker passes explicit push-to-talk commands through a bounded session gate.
+// Only an opt-in stream can send voice; shared sessions are not enabled here.
+func (s *Session) Speaker(action string, codec uint32, frame []byte) error {
+    if !s.talkEnabled || s.shared != nil {
+        return fmt.Errorf("CS2: talk unavailable")
+    }
+    return s.remoteVoice.command(action, codec, frame, s.mediaClient().Speaker)
 }

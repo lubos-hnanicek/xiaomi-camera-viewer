@@ -477,6 +477,12 @@ func (c *Conn) WriteChannel(channel byte, payload []byte) error {
 	return err
 }
 
+// WriteSpeaker sends a real-time frame once. Retrying stale voice delays playback.
+func (c *Conn) WriteSpeaker(header, data []byte) error {
+	_, err := c.Conn.Write(marshalData(3, c.nextSeq(3), header, data))
+	return err
+}
+
 func (c *Conn) nextSeq(channel byte) uint16 {
 	c.seqMu.Lock()
 	defer c.seqMu.Unlock()
