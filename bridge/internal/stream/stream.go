@@ -50,6 +50,8 @@ type Frame struct {
 
 // Config describes one session.
 type Config struct {
+	Remote bool
+	PeerID, Init string
 	Host      string
 	Transport string
 	Model     string
@@ -162,6 +164,7 @@ const replyLogDepth = 32
 // Open connects, authenticates and starts the media flow.
 func Open(cfg Config) (*Session, error) {
 	client, err := miss.Dial(miss.Config{
+		Remote: cfg.Remote, PeerID: cfg.PeerID, Init: cfg.Init,
 		Host:          cfg.Host,
 		Transport:     cfg.Transport,
 		Model:         cfg.Model,
@@ -192,6 +195,9 @@ func Open(cfg Config) (*Session, error) {
 		RemoteAddr: client.RemoteAddr().String(),
 	}
 
+	if cfg.Remote {
+		s.RemoteAddr = "CS2 relay" // Never surface a relay endpoint in diagnostics.
+	}
 	go s.reader()
 	go s.commandReader()
 	go rdtPump(client, s.done, s.deliverRDT, s.scrapePlain, s.noteTap, &s.rdtReset)

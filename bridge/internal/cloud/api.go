@@ -24,9 +24,10 @@ func GetBaseURL(region string) string {
 
 // Account is a signed-in Mi account bound to a region.
 type Account struct {
-	UserID string
-	Region string
-	Token  string
+	transportFacts sync.Map // per account, indexed by device; never store the raw response
+	UserID         string
+	Region         string
+	Token          string
 
 	cloud *Cloud
 }
@@ -158,8 +159,9 @@ func cameraDevices(deviceGroups ...[]*Device) []*Device {
 // never leaves the LAN, but the camera will not hand it over without a key that
 // only Xiaomi's cloud can vouch for, and a fresh one is issued per session.
 type MissSession struct {
+	Init          string `json:"-"`
 	Vendor        string // "cs2", "tutk", "agora" or "mtp"
-	UID           string // TUTK peer id, only set for vendor "tutk"
+	UID           string // Peer ID may also be supplied by CS2
 	DevicePublic  string
 	ClientPublic  string
 	ClientPrivate string
@@ -187,7 +189,8 @@ func (a *Account) MissVendor(did string) (*MissSession, error) {
 		Vendor struct {
 			ID     byte `json:"vendor"`
 			Params struct {
-				UID string `json:"p2p_id"`
+				UID  string `json:"p2p_id"`
+				Init string `json:"init_string"`
 			} `json:"vendor_params"`
 		} `json:"vendor"`
 		PublicKey string `json:"public_key"`
@@ -197,9 +200,11 @@ func (a *Account) MissVendor(did string) (*MissSession, error) {
 		return nil, err
 	}
 
+	a.transportFacts.Store(did, summarizeTransport(res, vendorName(v.Vendor.ID), v.Vendor.Params.UID != "", v.PublicKey != "" && v.Sign != ""))
 	return &MissSession{
 		Vendor:        vendorName(v.Vendor.ID),
 		UID:           v.Vendor.Params.UID,
+		Init:          v.Vendor.Params.Init,
 		DevicePublic:  v.PublicKey,
 		ClientPublic:  hex.EncodeToString(clientPublic),
 		ClientPrivate: hex.EncodeToString(clientPrivate),
