@@ -13,6 +13,8 @@ package miss
 
 import (
 	"bytes"
+	crand "crypto/rand"
+	"encoding/json"
 	"encoding/binary"
 	"fmt"
 	"net"
@@ -96,6 +98,8 @@ const ModelHLC7 = "isa.camera.hlc7"
 
 // Config is everything needed to open a session, as resolved from the cloud.
 type Config struct {
+	Remote bool
+	PeerID, Init string
 	Host          string
 	Transport     string // "", "udp" or "tcp"
 	Model         string
@@ -118,16 +122,27 @@ func Dial(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("miss: shared key: %w", err)
 	}
 
-	conn, err := cs2.Dial(cfg.Host, resolveTransport(cfg.Model, cfg.Transport))
+	var conn *cs2.Conn
+	if cfg.Remote {
+		conn, err = cs2.DialRelay(cfg.PeerID, cfg.Init)
+	} else {
+		conn, err = cs2.Dial(cfg.Host, resolveTransport(cfg.Model, cfg.Transport))
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	if err = login(conn, cfg.ClientPublic, cfg.Sign); err != nil {
+	if err = login(conn, cfg.ClientPublic, cfg.Sign, cfg.Remote); err != nil {
 		_ = conn.Close()
+		if cfg.Remote {
+			return nil, cs2.RelayError("CS2-08")
+		}
 		return nil, err
 	}
 
+	if cfg.Remote {
+		_ = conn.SetDeadline(time.Time{})
+	}
 	return &Client{conn: conn, key: key, model: cfg.Model}, nil
 }
 
@@ -142,8 +157,19 @@ func resolveTransport(model, transport string) string {
 }
 
 // login proves to the camera that the cloud vouched for our ephemeral key.
-func login(conn *cs2.Conn, clientPublic, sign string) error {
+func login(conn *cs2.Conn, clientPublic, sign string, remote bool) error {
 	s := fmt.Sprintf(`{"public_key":"%s","sign":"%s","uuid":"","support_encrypt":0}`, clientPublic, sign)
+	if remote {
+		var nonce [16]byte
+		if _, err := crand.Read(nonce[:]); err != nil {
+			return fmt.Errorf("MISS: cannot create session nonce")
+		}
+		nonce[6] = nonce[6]&15 | 64
+		nonce[8] = nonce[8]&63 | 128
+		uuid := fmt.Sprintf("%x-%x-%x-%x-%x", nonce[:4], nonce[4:6], nonce[6:8], nonce[8:10], nonce[10:])
+		body, _ := json.Marshal(map[string]any{"public_key": clientPublic, "sign": sign, "uuid": uuid, "support_encrypt": 15})
+		s = string(body)
+	}
 	if err := conn.WriteCommand(cmdAuthReq, []byte(s)); err != nil {
 		return err
 	}
@@ -153,6 +179,15 @@ func login(conn *cs2.Conn, clientPublic, sign string) error {
 		return err
 	}
 
+	if remote {
+		var reply struct {
+			Result string `json:"result"`
+		}
+		if json.Unmarshal(bytes.TrimRight(data, "\x00"), &reply) != nil || reply.Result != "success" {
+			return fmt.Errorf("MISS login failed")
+		}
+		return nil
+	}
 	if !bytes.Contains(data, []byte(`"result":"success"`)) {
 		return fmt.Errorf("miss: auth rejected: %s", data)
 	}

@@ -39,6 +39,10 @@ func Dial(host, transport string) (*Conn, error) {
 		return nil, &DialError{Err: err}
 	}
 
+	return newFramedConn(conn)
+}
+
+func newFramedConn(conn net.Conn) (*Conn, error) {
 	_, isTCP := conn.(*tcpConn)
 
 	c := &Conn{
@@ -356,6 +360,9 @@ func (c *Conn) keepaliveLoop() {
 }
 
 func (c *Conn) Protocol() string {
+	if _, ok := c.Conn.(*relaySocket); ok {
+		return "cs2-relay"
+	}
 	if c.isTCP {
 		return "cs2+tcp"
 	}
