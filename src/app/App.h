@@ -16,6 +16,7 @@
 #include "app/Frameless.h"
 #include "app/CameraDiagnostics.h"
 #include "app/ProgramUpdate.h"
+#include "app/ProcessMetrics.h"
 #include "cloud/Miot.h"
 #include "config/Config.h"
 #include "media/AudioPlayer.h"
@@ -357,7 +358,7 @@ private:
     // The caption the app draws for itself: the three buttons, and the strip
     // beside them that behaves like a title bar. Laid out while the menu bar is
     // drawn and read back when Windows asks where a point landed.
-    void drawCaptionButtons(float dragFrom);
+    void drawCaptionButtons(float dragFrom, float dragTo);
     void pumpTasks();
 
     void applyLoginResult(const Json& response);
@@ -369,6 +370,7 @@ private:
 
     HWND window_ = nullptr;
     D3D11Context gpu_;
+    metrics::Sampler processMetrics_;
     AppConfig config_;
     ConfigurationDialogState configurationDialog_;
     bool pendingUiFontReload_ = false;

@@ -997,6 +997,8 @@ int App::run(HINSTANCE instance, int showCommand) {
         return 1;
     }
 
+    processMetrics_.start();
+
     if (!Bridge::instance().load(error)) {
         XV_ERROR("{}", error);
         login_.error = error;
@@ -1047,6 +1049,7 @@ int App::run(HINSTANCE instance, int showCommand) {
     config_.save();
 
     teardownImGui();
+    processMetrics_.stop();
     gpu_.shutdown();
     log::shutdown();
 
@@ -1418,7 +1421,9 @@ void App::drawMenuBar() {
     const float dragFrom = ImGui::GetCursorPosX();
     const float captionWidth = std::round(ImGui::GetWindowHeight() * 1.6f) * 3.0f;
 
-    // Right-aligned status summary, clear of the buttons.
+    // Right-aligned process metrics and status summary, clear of the buttons.
+    std::string summary;
+    ImVec4 summaryColor = theme::kMuted;
     if (signedIn_ && !streams_.empty()) {
         int live = 0;
         for (const auto& stream : streams_) {
@@ -1426,7 +1431,7 @@ void App::drawMenuBar() {
                 ++live;
             }
         }
-        std::string summary = std::format("{} of {} live", live, streams_.size());
+        summary = std::format("{} of {} live", live, streams_.size());
         const GlobalRecorder::Status global = globalRecorder_.status();
         if (global.state == GlobalRecorder::State::Preparing) {
             summary += std::format("  |  preparing {}/{}", global.prepared, global.participants);
@@ -1434,21 +1439,45 @@ void App::drawMenuBar() {
             const int64_t seconds = global.durationMs / 1000;
             summary += std::format("  |  ALL REC {}:{:02}", seconds / 60, seconds % 60);
         }
-        const float width = ImGui::CalcTextSize(summary.c_str()).x;
-        ImGui::SameLine(ImGui::GetWindowWidth() - captionWidth - width - 16.0f);
-        ImGui::TextColored(global.state == GlobalRecorder::State::Recording
-                               ? theme::kFailed
-                               : live > 0 ? theme::kLive : theme::kMuted,
-                           "%s", summary.c_str());
+        summaryColor = global.state == GlobalRecorder::State::Recording
+                           ? theme::kFailed
+                           : live > 0 ? theme::kLive : theme::kMuted;
     }
 
-    drawCaptionButtons(dragFrom);
+    const auto sample = processMetrics_.snapshot();
+    const std::string label = metrics::statusText(sample);
+    const auto layout = metrics::barLayout(dragFrom, ImGui::GetWindowWidth() - captionWidth - 16.0f,
+                                            ImGui::CalcTextSize(summary.c_str()).x,
+                                            ImGui::CalcTextSize(label.c_str()).x);
+    const auto tooltip = [&] {
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s\nViewer process only, sampled about once per second.\n"
+                              "CPU: relative to all logical processors.\n"
+                              "RAM: working set. GPU: busiest engine.\n"
+                              "-- means the counter is not available yet.",
+                              label.c_str());
+        }
+    };
+    if (layout.metricsStart >= 0) {
+        ImGui::SameLine(layout.metricsStart);
+        ImGui::TextDisabled("%s", label.c_str());
+        tooltip();
+    }
+    if (layout.summaryStart >= 0) {
+        ImGui::SameLine(layout.summaryStart);
+        ImGui::TextColored(summaryColor, "%s", summary.c_str());
+        if (layout.metricsStart < 0) {
+            tooltip();
+        }
+    }
+
+    drawCaptionButtons(dragFrom, layout.dragTo);
 
     ImGui::EndMainMenuBar();
     ImGui::PopStyleVar();
 }
 
-void App::drawCaptionButtons(float dragFrom) {
+void App::drawCaptionButtons(float dragFrom, float dragTo) {
     const float height = ImGui::GetWindowHeight();
     const ImVec2 size(std::round(height * 1.6f), height);
     const float first = ImGui::GetWindowWidth() - size.x * 3.0f;
@@ -1479,7 +1508,7 @@ void App::drawCaptionButtons(float dragFrom) {
 
     caption_.height = height;
     caption_.dragFrom = dragFrom;
-    caption_.dragTo = first;
+    caption_.dragTo = std::min(first, dragTo);
     caption_.maximizeFrom = first + size.x;
     caption_.maximizeTo = first + size.x * 2.0f;
 }
