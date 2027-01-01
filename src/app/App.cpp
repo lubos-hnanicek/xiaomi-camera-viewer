@@ -1,3 +1,4 @@
+#include "ui/Locale.h"
 #include "app/App.h"
 
 #include <windows.h>
@@ -1055,6 +1056,7 @@ int App::run(HINSTANCE instance, int showCommand) {
 }
 
 void App::frame() {
+    i18n::spanish = config_.uiSpanish;
     pumpTasks();
     applyPendingUiFont();
 
@@ -1109,7 +1111,7 @@ void App::frame() {
 
     if (showLogWindow_) {
         ImGui::SetNextWindowSize(ImVec2(900, 460), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Log", &showLogWindow_)) {
+        if (ImGui::Begin(i18n::tr("Log"), &showLogWindow_)) {
             const auto entries = log::recent();
             if (ImGui::BeginChild("##logscroll", ImVec2(0, 0), ImGuiChildFlags_None,
                                   ImGuiWindowFlags_HorizontalScrollbar)) {
@@ -1206,50 +1208,50 @@ void App::drawMenuBar() {
         return;
     }
 
-    if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Open recording...", "Ctrl+O")) {
+    if (ImGui::BeginMenu(i18n::tr("File"))) {
+        if (ImGui::MenuItem(i18n::tr("Open recording..."), "Ctrl+O")) {
             openRecordingDialog();
         }
-        if (ImGui::MenuItem("Configuration...")) {
+        if (ImGui::MenuItem(i18n::tr("Configuration..."))) {
             openConfigurationDialog();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Save configuration", "Ctrl+S")) {
+        if (ImGui::MenuItem(i18n::tr("Save configuration"), "Ctrl+S")) {
             config_.save();
         }
-        if (ImGui::MenuItem("Open configuration folder")) {
+        if (ImGui::MenuItem(i18n::tr("Open configuration folder"))) {
             ::ShellExecuteW(nullptr, L"open", AppConfig::directory().c_str(), nullptr, nullptr,
                             SW_SHOWNORMAL);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Exit", "Alt+F4")) {
+        if (ImGui::MenuItem(i18n::tr("Exit"), "Alt+F4")) {
             running_ = false;
         }
         ImGui::EndMenu();
     }
 
-    if (ImGui::BeginMenu("View")) {
+    if (ImGui::BeginMenu(i18n::tr("View"))) {
         if (signedIn_) {
-            if (ImGui::MenuItem("Live grid", nullptr, screen_ == Screen::Grid)) {
+            if (ImGui::MenuItem(i18n::tr("Live grid"), nullptr, screen_ == Screen::Grid)) {
                 leavePlayerScreens();
                 screen_ = Screen::Grid;
             }
-            if (ImGui::MenuItem("Cameras", nullptr, screen_ == Screen::Cameras)) {
+            if (ImGui::MenuItem(i18n::tr("Cameras"), nullptr, screen_ == Screen::Cameras)) {
                 leavePlayerScreens();
                 screen_ = Screen::Cameras;
             }
-            if (ImGui::MenuItem("Settings", nullptr, screen_ == Screen::Settings)) {
+            if (ImGui::MenuItem(i18n::tr("Settings"), nullptr, screen_ == Screen::Settings)) {
                 leavePlayerScreens();
                 screen_ = Screen::Settings;
             }
-            if (ImGui::MenuItem("Playback", nullptr, screen_ == Screen::Playback,
+            if (ImGui::MenuItem(i18n::tr("Playback"), nullptr, screen_ == Screen::Playback,
                                 playback_.status().open || !playbackError_.empty())) {
                 leavePlayerScreens();
                 screen_ = Screen::Playback;
             }
 
             ImGui::Separator();
-            if (ImGui::MenuItem("Camera controls", "C", showCameraControls())) {
+            if (ImGui::MenuItem(i18n::tr("Camera controls"), "C", showCameraControls())) {
                 setShowCameraControls(!showCameraControls());
             }
 
@@ -1257,7 +1259,7 @@ void App::drawMenuBar() {
             // to a camera rather than to the app. A dual-lens CW500 is two live
             // tiles over one card, and each lens has its own catalogue on it,
             // so both are listed and each plays its own picture.
-            if (ImGui::BeginMenu("Camera SD card", !config_.cameras.empty())) {
+            if (ImGui::BeginMenu(i18n::tr("Camera SD card"), !config_.cameras.empty())) {
                 for (size_t i = 0; i < config_.cameras.size(); ++i) {
                     const CameraConfig& camera = config_.cameras[i];
                     const bool supported = sdPlaybackSupported(camera);
@@ -1276,14 +1278,14 @@ void App::drawMenuBar() {
 
             ImGui::Separator();
         }
-        if (ImGui::MenuItem("Always on top", nullptr, config_.alwaysOnTop)) {
+        if (ImGui::MenuItem(i18n::tr("Always on top"), nullptr, config_.alwaysOnTop)) {
             setAlwaysOnTop(!config_.alwaysOnTop);
         }
         if (signedIn_) {
-            if (ImGui::MenuItem("Fullscreen", "F11", fullscreen_)) {
+            if (ImGui::MenuItem(i18n::tr("Fullscreen"), "F11", fullscreen_)) {
                 setFullscreen(!fullscreen_);
             }
-            ImGui::MenuItem("Log", nullptr, &showLogWindow_);
+            ImGui::MenuItem(i18n::tr("Log"), nullptr, &showLogWindow_);
         }
         ImGui::EndMenu();
     }
@@ -1291,16 +1293,16 @@ void App::drawMenuBar() {
     if (signedIn_) {
         // Neither player screen has live streams to act on: both stopped them to
         // get the camera to themselves.
-        if (ImGui::BeginMenu("Streams",
+        if (ImGui::BeginMenu(i18n::tr("Streams"),
                              screen_ != Screen::Playback && screen_ != Screen::SdCard)) {
             // "Restart", because it rebuilds the tiles from the camera list and
             // reconnects whatever is already running along with whatever is not.
-            if (ImGui::MenuItem("Restart all")) {
+            if (ImGui::MenuItem(i18n::tr("Restart all"))) {
                 startStreams();
             }
             ImGui::SetItemTooltip("Reconnect every enabled camera and pick up any "
                                   "changes to the camera list.");
-            if (ImGui::MenuItem("Stop all")) {
+            if (ImGui::MenuItem(i18n::tr("Stop all"))) {
                 stopStreams();
             }
 
@@ -1308,7 +1310,7 @@ void App::drawMenuBar() {
 
             const GlobalRecorder::Status global = globalRecorder_.status();
             const bool globalBusy = globalRecorder_.active();
-            if (ImGui::MenuItem(globalBusy ? "Stop global recording" : "Record all live cameras",
+            if (ImGui::MenuItem(globalBusy ? i18n::tr("Stop global recording") : i18n::tr("Record all live cameras"),
                                 "Shift+R", false,
                                 globalBusy || globalRecordingAvailable())) {
                 toggleGlobalRecording();
@@ -1316,7 +1318,7 @@ void App::drawMenuBar() {
             ImGui::SetItemTooltip("Writes one video track per currently live view and one audio "
                                   "track per physical camera into a single Matroska file.");
             if (global.state == GlobalRecorder::State::Error) {
-                ImGui::TextColored(theme::kFailed, "Global recording: %s", global.error.c_str());
+                ImGui::TextColored(theme::kFailed, i18n::tr("Global recording: %s"), global.error.c_str());
             }
 
             ImGui::Separator();
@@ -1326,70 +1328,81 @@ void App::drawMenuBar() {
                                         : nullptr;
             const bool busy = focused != nullptr && recording(*focused);
 
-            if (ImGui::MenuItem(busy ? "Stop recording" : "Record selected camera", "R",
+            if (ImGui::MenuItem(busy ? i18n::tr("Stop recording") : i18n::tr("Record selected camera"), "R",
                                 false, focused != nullptr)) {
                 toggleRecording(*focused);
             }
             ImGui::SetItemTooltip("Writes the camera's own stream to a Matroska file without "
                                   "re-encoding it, audio included.");
-            if (ImGui::MenuItem("Open recordings folder")) {
+            if (ImGui::MenuItem(i18n::tr("Open recordings folder"))) {
                 openRecordingsFolder();
             }
 
             ImGui::Separator();
 
             const bool audible = focused != nullptr && listening(*focused);
-            if (ImGui::MenuItem(audible ? "Mute" : "Listen to selected camera", "A", false,
+            if (ImGui::MenuItem(audible ? i18n::tr("Mute") : i18n::tr("Listen to selected camera"), "A", false,
                                 focused != nullptr)) {
                 toggleListening(*focused);
             }
-            ImGui::SetItemTooltip("Only one camera is audible at a time.");
+            ImGui::SetItemTooltip(i18n::tr("Only one camera is audible at a time."));
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Account")) {
-            ImGui::TextDisabled("Signed in as %s", config_.account.userId.c_str());
+        if (ImGui::BeginMenu(i18n::tr("Account"))) {
+            ImGui::TextDisabled(i18n::tr("Signed in as %s"), config_.account.userId.c_str());
             ImGui::Separator();
-            if (ImGui::MenuItem("Sign out")) {
+            if (ImGui::MenuItem(i18n::tr("Sign out"))) {
                 signOut();
             }
             ImGui::EndMenu();
         }
     } else {
-        if (ImGui::BeginMenu("View")) {
-            ImGui::MenuItem("Log", nullptr, &showLogWindow_);
+        if (ImGui::BeginMenu(i18n::tr("View"))) {
+            ImGui::MenuItem(i18n::tr("Log"), nullptr, &showLogWindow_);
             ImGui::EndMenu();
         }
     }
 
-    if (ImGui::BeginMenu("Help")) {
-        if (ImGui::MenuItem("Contents", "F1")) {
+    if (ImGui::BeginMenu(i18n::tr("Language"))) {
+        if (ImGui::MenuItem("English", nullptr, !config_.uiSpanish)) {
+            config_.uiSpanish = false;
+            config_.save();
+        }
+        if (ImGui::MenuItem("Español", nullptr, config_.uiSpanish)) {
+            config_.uiSpanish = true;
+            config_.save();
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu(i18n::tr("Help"))) {
+        if (ImGui::MenuItem(i18n::tr("Contents"), "F1")) {
             showHelpWindow_ = true;
             helpTab_ = nullptr;
         }
-        if (ImGui::MenuItem("Keyboard and mouse")) {
+        if (ImGui::MenuItem(i18n::tr("Keyboard and mouse"))) {
             showHelpWindow_ = true;
             helpTab_ = kHelpTabControls;
         }
-        if (ImGui::MenuItem("Troubleshooting")) {
+        if (ImGui::MenuItem(i18n::tr("Troubleshooting"))) {
             showHelpWindow_ = true;
             helpTab_ = kHelpTabTrouble;
         }
-        if (ImGui::MenuItem("Camera diagnostics...", nullptr, false, signedIn_)) {
+        if (ImGui::MenuItem(i18n::tr("Camera diagnostics..."), nullptr, false, signedIn_)) {
             openCameraDiagnostics();
         }
         if (!signedIn_) {
-            ImGui::SetItemTooltip("Sign in to select a camera from your Xiaomi account.");
+            ImGui::SetItemTooltip(i18n::tr("Sign in to select a camera from your Xiaomi account."));
         }
         ImGui::Separator();
         ImGui::BeginDisabled(programUpdate_.busy() &&
                              programUpdate_.status().state != ProgramUpdate::State::Available);
-        if (ImGui::MenuItem("Check for updates...")) {
+        if (ImGui::MenuItem(i18n::tr("Check for updates..."))) {
             checkForProgramUpdate();
         }
         ImGui::EndDisabled();
         ImGui::Separator();
-        if (ImGui::MenuItem("About")) {
+        if (ImGui::MenuItem(i18n::tr("About"))) {
             showHelpWindow_ = true;
             helpTab_ = kHelpTabAbout;
         }

@@ -364,6 +364,16 @@ if(BUILD_TESTING)
             "$<TARGET_FILE_DIR:program_update_native_tests>")
     add_test(NAME program_update_native COMMAND program_update_native_tests)
 
+    add_executable(spanish_locale_tests
+        tests/SpanishLocaleTests.cpp
+    )
+    target_include_directories(spanish_locale_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_definitions(spanish_locale_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(spanish_locale_tests PRIVATE /W4 /permissive- /EHsc /utf-8 /UNDEBUG)
+    endif()
+    add_test(NAME spanish_locale COMMAND spanish_locale_tests)
+
     add_executable(recording_timeline_tests
         tests/RecordingTimelineTests.cpp)
     target_include_directories(recording_timeline_tests PRIVATE

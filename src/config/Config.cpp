@@ -306,6 +306,7 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
     const std::string uiFontNameValue = root.value("ui_font", std::string{"ProggyVector"});
     config.uiFontName = uiFontNameValue;
     config.uiFont = uiFontFromName(uiFontNameValue);
+    config.uiSpanish = root.value("ui_spanish", false);
     config.uiFontSize = root.value("ui_font_size", kDefaultUiFontSize);
     if (!std::isfinite(config.uiFontSize) || config.uiFontSize < kMinimumUiFontSize ||
         config.uiFontSize > kMaximumUiFontSize) {
@@ -363,6 +364,7 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     root["always_on_top"] = alwaysOnTop;
     root["ui_scale"] = uiScale;
     root["ui_font"] = uiFontName;
+    root["ui_spanish"] = uiSpanish;
     root["ui_font_size"] = uiFontSize;
     root["auto_update_check"] = autoUpdateCheck;
     root["live_view_zoom"] = liveViewZoom;

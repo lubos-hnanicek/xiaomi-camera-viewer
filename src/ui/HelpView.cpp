@@ -1,3 +1,4 @@
+#include "ui/Locale.h"
 #include "ui/Views.h"
 
 #include <windows.h>
@@ -74,7 +75,7 @@ void drawGettingStarted() {
               "offers each of its lenses separately. The grid starts streaming as soon as a "
               "camera is added, and picks it up again by itself every time the app starts.");
 
-    ImGui::SeparatorText("Where the picture comes from");
+    ImGui::SeparatorText(i18n::tr("Where the picture comes from"));
 
     paragraph("Video and sound travel straight from the camera to this PC over the local network. "
               "Xiaomi's cloud is only used to sign in, list the devices, exchange the per-session "
@@ -83,7 +84,7 @@ void drawGettingStarted() {
               "peer-to-peer connections from anywhere else, and the discovery broadcast does not "
               "cross routers. A VPN or a routed VLAN will not do.");
 
-    ImGui::SeparatorText("Around the window");
+    ImGui::SeparatorText(i18n::tr("Around the window"));
 
     paragraph("There is no Windows title bar. The menu bar is the title bar, with minimize, "
               "maximize and close at its right end, and dragging the empty part of it moves the "
@@ -200,7 +201,7 @@ void drawControls() {
 }
 
 void drawRecordingAndSound() {
-    ImGui::SeparatorText("Recording");
+    ImGui::SeparatorText(i18n::tr("Recording"));
 
     paragraph("R, or Record on the pad, writes the selected camera's stream to a Matroska file in "
               "Videos\\XiaomiViewer. Streams -> Open recordings folder goes there; File > "
@@ -271,7 +272,7 @@ void drawRecordingAndSound() {
           "camera stored them, into the same folder as live recordings.");
     ImGui::Dummy(ImVec2(0, 8));
 
-    ImGui::SeparatorText("Listening");
+    ImGui::SeparatorText(i18n::tr("Listening"));
 
     paragraph("A, or Listen on the pad, plays the selected camera's microphone. One camera is "
               "audible at a time: pressing A on another moves the sound rather than adding to it, "
@@ -284,7 +285,7 @@ void drawRecordingAndSound() {
 }
 
 void drawCameras() {
-    ImGui::SeparatorText("The Cameras screen");
+    ImGui::SeparatorText(i18n::tr("The Cameras screen"));
 
     paragraph("Refresh from account lists what the account can see. Adding a camera puts a tile on "
               "the grid and starts streaming it; removing one takes the tile away and leaves the "
@@ -306,7 +307,7 @@ void drawCameras() {
     aside("Transport can be forced to UDP or TCP for a network that mishandles one of them. Auto "
           "prefers UDP for HLC7; an explicit choice wins.");
 
-    ImGui::SeparatorText("The Settings screen");
+    ImGui::SeparatorText(i18n::tr("The Settings screen"));
 
     paragraph("What is shown here is the camera's own MIoT specification: night vision, HDR, image "
               "flip, motion detection and its sensitivity, tracking, the fill light, the siren, "
@@ -331,7 +332,7 @@ void drawCameras() {
 }
 
 void drawTroubleshooting(App& app) {
-    ImGui::SeparatorText("Nothing connects at all");
+    ImGui::SeparatorText(i18n::tr("Nothing connects at all"));
 
     paragraph("Windows Firewall has to let this app receive UDP. Discovery and the handshake both "
               "send from an ephemeral port and get their answer from a different port on the "
@@ -343,7 +344,7 @@ void drawTroubleshooting(App& app) {
               "dismissed, Windows recorded the refusal as a block rule, and a block rule beats an "
               "allow rule added afterwards, so that one has to be deleted first.");
 
-    ImGui::SeparatorText("One camera will not connect");
+    ImGui::SeparatorText(i18n::tr("One camera will not connect"));
 
     bullet("The log tells a camera that is switched off from replies being dropped: nothing "
            "answering at all reads as nothing on the subnet answering, while a camera that has "
@@ -353,7 +354,7 @@ void drawTroubleshooting(App& app) {
            "so, rather than failing silently.");
     ImGui::Dummy(ImVec2(0, 8));
 
-    ImGui::SeparatorText("The camera will not move");
+    ImGui::SeparatorText(i18n::tr("The camera will not move"));
 
     paragraph("With another session open to the same camera, the Mi Home app for instance, motor "
               "commands are accepted and then ignored. The picture keeps arriving, so this looks "
@@ -363,13 +364,13 @@ void drawTroubleshooting(App& app) {
           "goes is the camera's decision: roughly 16 degrees on a CW400 against under 2 on a "
           "CW500. On a dual-lens camera only the primary lens has a motor.");
 
-    ImGui::SeparatorText("The device list is empty");
+    ImGui::SeparatorText(i18n::tr("The device list is empty"));
 
     paragraph("Almost always the wrong region. Xiaomi keeps accounts in per-region shards and "
               "answers a query to the wrong one with an empty list rather than an error, so pick "
               "the region the Mi Home app uses and refresh again.");
 
-    ImGui::SeparatorText("Where to look");
+    ImGui::SeparatorText(i18n::tr("Where to look"));
 
     paragraph("View -> Log shows what the app is doing as it happens, and the same lines are "
               "written to xiaomi-viewer.log in %APPDATA%\\XiaomiViewer, beside config.json. That "
@@ -382,18 +383,18 @@ void drawTroubleshooting(App& app) {
               "and is available even before signing in. It is off by default, and your "
               "choice is remembered on the next launch.");
 
-    if (ImGui::Button("Open configuration folder", ImVec2(230, 0))) {
+    if (ImGui::Button(i18n::tr("Open configuration folder"), ImVec2(230, 0))) {
         ::ShellExecuteW(nullptr, L"open", AppConfig::directory().c_str(), nullptr, nullptr,
                         SW_SHOWNORMAL);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Open recordings folder", ImVec2(230, 0))) {
+    if (ImGui::Button(i18n::tr("Open recordings folder"), ImVec2(230, 0))) {
         app.openRecordingsFolder();
     }
 }
 
 void drawDiagnosticsHelp(App& app) {
-    ImGui::SeparatorText("Collecting for an unsupported camera");
+    ImGui::SeparatorText(i18n::tr("Collecting for an unsupported camera"));
     paragraph("Help -> Camera diagnostics opens the camera list from the signed-in Xiaomi account, "
               "including unsupported models and cameras not added to the grid. Refresh the list, "
               "select a camera and choose Collect diagnostics. The region must match Mi Home.");
@@ -402,12 +403,12 @@ void drawDiagnosticsHelp(App& app) {
               "selected camera and close SD playback before collecting. Cancellation waits for "
               "the current network request to finish. Closing this app also requests cancellation.");
     ImGui::BeginDisabled(!app.signedIn());
-    if (ImGui::Button("Open camera diagnostics")) {
+    if (ImGui::Button(i18n::tr("Open camera diagnostics"))) {
         app.openCameraDiagnostics();
     }
     ImGui::EndDisabled();
 
-    ImGui::SeparatorText("Privacy and sharing");
+    ImGui::SeparatorText(i18n::tr("Privacy and sharing"));
     paragraph("The ZIP contains model/specification data, read-only property results, transport "
               "negotiation, command/RDT observations and bounded media headers. It does not "
               "contain the configuration, account credentials, session keys or video/audio payloads. "
@@ -419,7 +420,7 @@ void drawDiagnosticsHelp(App& app) {
     paragraph("Open bundle folder after collection, fill in owner-report.txt, and re-zip the folder "
               "to include the edits. Reports are stored under %APPDATA%\\XiaomiViewer\\Diagnostics. "
               "A partial report is useful even when the camera cannot connect.");
-    ImGui::SeparatorText("When more evidence is needed");
+    ImGui::SeparatorText(i18n::tr("When more evidence is needed"));
     paragraph("This is a viewer-side capture, not a PCAP of Mi Home. A different transport, "
               "undecodable framing or a missing reply may need an official firmware image, an "
               "authorised plugin package or a focused owner-controlled phone/network capture. "
@@ -431,9 +432,9 @@ void drawDiagnosticsHelp(App& app) {
 void drawAbout() {
     ImGui::SeparatorText("Xiaomi Camera Viewer");
 
-    ImGui::Text("Version %s", XV_VERSION);
-    ImGui::Text("Architecture %s", XV_ARCHITECTURE);
-    ImGui::Text("Commit %s", XV_GIT_COMMIT);
+    ImGui::Text(i18n::tr("Version %s"), XV_VERSION);
+    ImGui::Text(i18n::tr("Architecture %s"), XV_ARCHITECTURE);
+    ImGui::Text(i18n::tr("Commit %s"), XV_GIT_COMMIT);
     ImGui::TextColored(theme::kMuted, "Bridge %s", Bridge::instance().version().c_str());
     ImGui::TextColored(theme::kMuted, "Dear ImGui %s", ImGui::GetVersion());
     ImGui::TextLinkOpenURL("GitHub project", "https://github.com/lubos-hnanicek/xiaomi-camera-viewer");
@@ -443,7 +444,7 @@ void drawAbout() {
               "support for the CW300, C301, C701 and CW700S. One executable, no Docker, no WSL, no "
               "browser.");
 
-    ImGui::SeparatorText("Privacy");
+    ImGui::SeparatorText(i18n::tr("Privacy"));
 
     bullet("Signing in, listing cameras and reading or writing settings go to Xiaomi's servers in "
            "the region you pick, and are handled by Xiaomi under their privacy policy.");
@@ -456,7 +457,7 @@ void drawAbout() {
            "so another account cannot read it.");
     ImGui::Dummy(ImVec2(0, 10));
 
-    ImGui::SeparatorText("Credits");
+    ImGui::SeparatorText(i18n::tr("Credits"));
 
     paragraph("The Xiaomi protocol implementation is derived from go2rtc by Alexey Khit, under the "
               "MIT license. This project would not exist without that reverse-engineering work. "
@@ -487,7 +488,7 @@ void drawHelpWindow(App& app, bool& open, const char*& tab) {
     ImGui::SetNextWindowSizeConstraints(ImVec2(unit * 34.0f, unit * 24.0f),
                                         ImVec2(FLT_MAX, FLT_MAX));
 
-    if (!ImGui::Begin("Help", &open)) {
+    if (!ImGui::Begin(i18n::tr("Help"), &open)) {
         ImGui::End();
         return;
     }
@@ -573,8 +574,8 @@ void drawProgramUpdateDialog(App& app, bool& open) {
     auto& update = app.programUpdate();
     const auto& status = update.status();
     using State = ProgramUpdate::State;
-    if (!ImGui::IsPopupOpen("Program update")) {
-        ImGui::OpenPopup("Program update");
+    if (!ImGui::IsPopupOpen(i18n::tr("Program update"))) {
+        ImGui::OpenPopup(i18n::tr("Program update"));
     }
     const float unit = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Appearing,
@@ -582,15 +583,15 @@ void drawProgramUpdateDialog(App& app, bool& open) {
     ImGui::SetNextWindowSize(ImVec2(unit * 48, unit * 30), ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints(ImVec2(unit * 48, unit * 30),
                                         ImVec2(unit * 48, unit * 30));
-    if (!ImGui::BeginPopupModal("Program update", nullptr, ImGuiWindowFlags_NoResize)) {
+    if (!ImGui::BeginPopupModal(i18n::tr("Program update"), nullptr, ImGuiWindowFlags_NoResize)) {
         return;
     }
-    ImGui::Text("Installed version: %s (%s)", XV_VERSION, XV_ARCHITECTURE);
+    ImGui::Text(i18n::tr("Installed version: %s (%s)"), XV_VERSION, XV_ARCHITECTURE);
     if (!status.version.empty()) {
-        ImGui::Text("Latest stable version: %s", status.version.c_str());
+        ImGui::Text(i18n::tr("Latest stable version: %s"), status.version.c_str());
     }
     if (status.state == State::Available) {
-        ImGui::SeparatorText("Changelog");
+        ImGui::SeparatorText(i18n::tr("Changelog"));
         if (ImGui::BeginChild("##updatechangelog", ImVec2(0, unit * 17), ImGuiChildFlags_Borders)) {
             ImGui::TextWrapped("%s", status.changelog.empty() ?
                 "This release has no changelog." : status.changelog.c_str());
@@ -599,11 +600,11 @@ void drawProgramUpdateDialog(App& app, bool& open) {
         ImGui::TextWrapped("Download %s and update this application folder? The viewer will close "
                            "and restart, stopping active recordings. Your account, settings and "
                            "recordings are preserved.", ui::humanBytes(status.total).c_str());
-        if (ImGui::Button("Download and update")) {
+        if (ImGui::Button(i18n::tr("Download and update"))) {
             update.confirm();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Not now")) {
+        if (ImGui::Button(i18n::tr("Not now"))) {
             update.cancel();
             open = false;
             ImGui::CloseCurrentPopup();
@@ -620,7 +621,7 @@ void drawProgramUpdateDialog(App& app, bool& open) {
                         ui::humanBytes(status.total).c_str());
         }
         ImGui::BeginDisabled(status.state == State::Installing);
-        if (ImGui::Button("Cancel")) {
+        if (ImGui::Button(i18n::tr("Cancel"))) {
             update.cancel();
             open = false;
             ImGui::CloseCurrentPopup();
@@ -634,7 +635,7 @@ void drawProgramUpdateDialog(App& app, bool& open) {
         } else {
             ImGui::TextWrapped("%s", status.step.c_str());
         }
-        if (ImGui::Button("Close")) {
+        if (ImGui::Button(i18n::tr("Close"))) {
             open = false;
             ImGui::CloseCurrentPopup();
         }

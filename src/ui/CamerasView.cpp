@@ -1,3 +1,4 @@
+#include "ui/Locale.h"
 #include "ui/Views.h"
 
 #include <imgui.h>
@@ -278,9 +279,9 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                             static_cast<unsigned long long>(status.rawCaptureBytes),
                             static_cast<double>(status.rawCaptureElapsedMs) / 1000.0);
                 if (!status.rawCaptureFile.empty()) {
-                    ImGui::Text("File: %s", status.rawCaptureFile.c_str());
+                    ImGui::Text(i18n::tr("File: %s"), status.rawCaptureFile.c_str());
                 }
-                if (!test.rawCaptureStopRequested && ImGui::Button("Stop capture")) {
+                if (!test.rawCaptureStopRequested && ImGui::Button(i18n::tr("Stop capture"))) {
                     app.stopRawVideoCapture(stream);
                     test.rawCaptureStopRequested = true;
                 }
@@ -289,7 +290,7 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                     ImGui::TextColored(theme::kMuted,
                                        "Waiting for the current packet to finish.");
                 }
-            } else if (ImGui::Button("Stop this profile")) {
+            } else if (ImGui::Button(i18n::tr("Stop this profile"))) {
                 QualityProfileTestResult& result =
                     test.results[static_cast<size_t>(test.activeProfile)];
                 result.state = QualityProfileTestResult::State::Complete;
@@ -298,17 +299,17 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                 test.activeProfile = -1;
             }
         } else {
-            ImGui::TextUnformatted("Choose a profile to test, then wait for its result.");
+            ImGui::TextUnformatted(i18n::tr("Choose a profile to test, then wait for its result."));
         }
 
         if (ImGui::BeginTable("##qualityProfileResults", 6,
                               ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg |
                                   ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("Profile", ImGuiTableColumnFlags_WidthStretch, 0.12f);
-            ImGui::TableSetupColumn("Decoded sizes", ImGuiTableColumnFlags_WidthStretch, 0.28f);
-            ImGui::TableSetupColumn("Codec", ImGuiTableColumnFlags_WidthStretch, 0.12f);
-            ImGui::TableSetupColumn("Transport", ImGuiTableColumnFlags_WidthStretch, 0.18f);
-            ImGui::TableSetupColumn("Result", ImGuiTableColumnFlags_WidthStretch, 0.16f);
+            ImGui::TableSetupColumn(i18n::tr("Profile"), ImGuiTableColumnFlags_WidthStretch, 0.12f);
+            ImGui::TableSetupColumn(i18n::tr("Decoded sizes"), ImGuiTableColumnFlags_WidthStretch, 0.28f);
+            ImGui::TableSetupColumn(i18n::tr("Codec"), ImGuiTableColumnFlags_WidthStretch, 0.12f);
+            ImGui::TableSetupColumn(i18n::tr("Transport"), ImGuiTableColumnFlags_WidthStretch, 0.18f);
+            ImGui::TableSetupColumn(i18n::tr("Result"), ImGuiTableColumnFlags_WidthStretch, 0.16f);
             ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthStretch, 0.16f);
             ImGui::TableHeadersRow();
 
@@ -317,7 +318,7 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                 ImGui::TableNextRow();
 
                 ImGui::TableSetColumnIndex(0);
-                ImGui::Text("Profile %s", kNumberedQualities[i]);
+                ImGui::Text(i18n::tr("Profile %s"), kNumberedQualities[i]);
 
                 ImGui::TableSetColumnIndex(1);
                 const std::string resolutions = resolutionSummary(result);
@@ -384,17 +385,17 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                 ImGui::PushID(static_cast<int>(i));
                 ImGui::BeginDisabled(test.activeProfile >= 0 ||
                                      test.rawCaptureAnalysisTask.busy());
-                if (ImGui::SmallButton("Test")) {
+                if (ImGui::SmallButton(i18n::tr("Test"))) {
                     beginQualityProfileTest(app, stream, i);
                 }
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Capture")) {
+                if (ImGui::SmallButton(i18n::tr("Capture"))) {
                     beginQualityProfileTest(app, stream, i, true);
                 }
                 ImGui::SameLine();
                 ImGui::BeginDisabled(result.state != QualityProfileTestResult::State::Complete ||
                                      result.resolutions.empty());
-                if (ImGui::SmallButton("Use")) {
+                if (ImGui::SmallButton(i18n::tr("Use"))) {
                     profileToApply = static_cast<int>(i);
                 }
                 ImGui::EndDisabled();
@@ -415,7 +416,7 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
                 return result.state == QualityProfileTestResult::State::Complete;
             });
         ImGui::BeginDisabled(!hasResult || test.rawCaptureAnalysisTask.busy());
-        if (ImGui::Button("Copy results")) {
+        if (ImGui::Button(i18n::tr("Copy results"))) {
             std::string report =
                 "Raw .h265 files may contain private camera video. Do not share the video file; "
                 "share only this text output. Analysis runs locally in the app.\n";
@@ -449,20 +450,20 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
         ImGui::EndDisabled();
         if (test.copied) {
             ImGui::SameLine();
-            ImGui::TextColored(theme::kLive, "Copied");
+            ImGui::TextColored(theme::kLive, i18n::tr("Copied"));
         }
         const bool hasCapture = std::any_of(
             test.results.begin(), test.results.end(),
             [](const QualityProfileTestResult& result) { return result.rawCaptureBytes > 0; });
         if (hasCapture) {
             ImGui::SameLine();
-            if (ImGui::Button("Open recordings folder")) {
+            if (ImGui::Button(i18n::tr("Open recordings folder"))) {
                 app.openRecordingsFolder();
             }
         }
 
         ImGui::SameLine();
-        if (ImGui::Button("Close and restore")) {
+        if (ImGui::Button(i18n::tr("Close and restore"))) {
             closeRequested = true;
         }
         if (!test.error.empty()) {
@@ -484,7 +485,7 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
     }
 
     if (reopenForCaptureStop) {
-        ImGui::OpenPopup("Test quality profiles");
+        ImGui::OpenPopup(i18n::tr("Test quality profiles"));
     }
 
     if (closeRequested || !popupOpen || !popupVisible) {
@@ -497,11 +498,11 @@ void drawQualityProfileTestPopup(App& app, CameraStream& stream) {
 }
 
 void drawConfiguredCameras(App& app) {
-    ImGui::SeparatorText("On the grid");
+    ImGui::SeparatorText(i18n::tr("On the grid"));
 
     auto& streams = app.streams();
     if (streams.empty()) {
-        ImGui::TextColored(theme::kMuted, "Nothing added yet.");
+        ImGui::TextColored(theme::kMuted, i18n::tr("Nothing added yet."));
         return;
     }
 
@@ -512,11 +513,11 @@ void drawConfiguredCameras(App& app) {
         return;
     }
 
-    ImGui::TableSetupColumn("Camera", ImGuiTableColumnFlags_WidthStretch, 0.30f);
-    ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch, 0.16f);
-    ImGui::TableSetupColumn("Quality", ImGuiTableColumnFlags_WidthStretch, 0.16f);
-    ImGui::TableSetupColumn("Transport", ImGuiTableColumnFlags_WidthStretch, 0.14f);
-    ImGui::TableSetupColumn("State", ImGuiTableColumnFlags_WidthStretch, 0.14f);
+    ImGui::TableSetupColumn(i18n::tr("Camera"), ImGuiTableColumnFlags_WidthStretch, 0.30f);
+    ImGui::TableSetupColumn(i18n::tr("Address"), ImGuiTableColumnFlags_WidthStretch, 0.16f);
+    ImGui::TableSetupColumn(i18n::tr("Quality"), ImGuiTableColumnFlags_WidthStretch, 0.16f);
+    ImGui::TableSetupColumn(i18n::tr("Transport"), ImGuiTableColumnFlags_WidthStretch, 0.14f);
+    ImGui::TableSetupColumn(i18n::tr("State"), ImGuiTableColumnFlags_WidthStretch, 0.14f);
     ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthStretch, 0.14f);
     ImGui::TableHeadersRow();
 
@@ -546,7 +547,7 @@ void drawConfiguredCameras(App& app) {
             app.config().save();
             app.restartStream(stream);
         }
-        ImGui::SetItemTooltip("Stream this camera");
+        ImGui::SetItemTooltip(i18n::tr("Stream this camera"));
         ImGui::SameLine();
         ImGui::TextUnformatted(stream.config.label().c_str());
 
@@ -558,7 +559,7 @@ void drawConfiguredCameras(App& app) {
         } else if (hasAddress(stream.config.ip)) {
             ImGui::TextColored(theme::kMuted, "%s", stream.config.ip.c_str());
         } else {
-            ImGui::TextColored(theme::kPending, "searching");
+            ImGui::TextColored(theme::kPending, i18n::tr("searching"));
             ImGui::SetItemTooltip(
                 "Xiaomi does not know this camera's address, so it is found by its "
                 "hardware address on the local network.");
@@ -587,7 +588,7 @@ void drawConfiguredCameras(App& app) {
                 }
             }
 
-            ImGui::SeparatorText("Override");
+            ImGui::SeparatorText(i18n::tr("Override"));
             ImGui::SetItemTooltip(
                 "Use if High gives no picture or the wrong lens on this model");
 
@@ -603,7 +604,7 @@ void drawConfiguredCameras(App& app) {
                 stream.worker->running() && !app.recording(stream) &&
                 !app.globalRecordingActive() && !app.cameraDiagnostics().busy();
             ImGui::BeginDisabled(!canTestProfiles);
-            if (ImGui::Selectable("Test numbered profiles...", false)) {
+            if (ImGui::Selectable(i18n::tr("Test numbered profiles..."), false)) {
                 openQualityProfileTest = true;
             }
             ImGui::EndDisabled();
@@ -619,7 +620,7 @@ void drawConfiguredCameras(App& app) {
             test = {};
             test.open = true;
             test.originalQuality = stream.config.quality;
-            ImGui::OpenPopup("Test quality profiles");
+            ImGui::OpenPopup(i18n::tr("Test quality profiles"));
         }
 
         ImGui::TableSetColumnIndex(3);
@@ -630,7 +631,7 @@ void drawConfiguredCameras(App& app) {
         if (ImGui::BeginCombo("##transport", transportLabel)) {
             for (const char* code : kTransports) {
                 const bool selected = stream.config.transport == code;
-                if (ImGui::Selectable(*code == '\0' ? "Automatic" : code, selected)) {
+                if (ImGui::Selectable(*code == '\0' ? i18n::tr("Automatic") : code, selected)) {
                     stream.config.transport = code;
                     if (CameraConfig* stored =
                             app.config().findCamera(stream.config.did, stream.config.channel)) {
@@ -642,7 +643,7 @@ void drawConfiguredCameras(App& app) {
             }
             ImGui::EndCombo();
         }
-        ImGui::SetItemTooltip("The camera normally picks this. Force TCP if UDP is blocked.");
+        ImGui::SetItemTooltip(i18n::tr("The camera normally picks this. Force TCP if UDP is blocked."));
 
         ImGui::TableSetColumnIndex(4);
         ImGui::AlignTextToFramePadding();
@@ -652,11 +653,11 @@ void drawConfiguredCameras(App& app) {
         }
 
         ImGui::TableSetColumnIndex(5);
-        if (ImGui::SmallButton("Reconnect")) {
+        if (ImGui::SmallButton(i18n::tr("Reconnect"))) {
             app.restartStream(stream);
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("Remove")) {
+        if (ImGui::SmallButton(i18n::tr("Remove"))) {
             removing = i;
         }
 
@@ -673,10 +674,10 @@ void drawConfiguredCameras(App& app) {
 }
 
 void drawDiscoveredDevices(App& app) {
-    ImGui::SeparatorText("Found for your account");
+    ImGui::SeparatorText(i18n::tr("Found for your account"));
 
     if (app.devicesBusy()) {
-        ImGui::TextColored(theme::kPending, "Asking Xiaomi for your devices...");
+        ImGui::TextColored(theme::kPending, i18n::tr("Asking Xiaomi for your devices..."));
         return;
     }
 
@@ -702,9 +703,9 @@ void drawDiscoveredDevices(App& app) {
         return;
     }
 
-    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.30f);
-    ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch, 0.26f);
-    ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch, 0.18f);
+    ImGui::TableSetupColumn(i18n::tr("Name"), ImGuiTableColumnFlags_WidthStretch, 0.30f);
+    ImGui::TableSetupColumn(i18n::tr("Model"), ImGuiTableColumnFlags_WidthStretch, 0.26f);
+    ImGui::TableSetupColumn(i18n::tr("Address"), ImGuiTableColumnFlags_WidthStretch, 0.18f);
     ImGui::TableSetupColumn("##add", ImGuiTableColumnFlags_WidthStretch, 0.26f);
     ImGui::TableHeadersRow();
 
@@ -726,7 +727,7 @@ void drawDiscoveredDevices(App& app) {
         if (hasAddress(device.ip)) {
             ImGui::TextColored(theme::kMuted, "%s", device.ip.c_str());
         } else {
-            ImGui::TextColored(theme::kPending, "not reported");
+            ImGui::TextColored(theme::kPending, i18n::tr("not reported"));
             ImGui::SetItemTooltip(
                 "Xiaomi does not know where this camera is. It will be looked up by its "
                 "hardware address on the local network when it is opened.");
@@ -739,7 +740,7 @@ void drawDiscoveredDevices(App& app) {
 
         if (dual) {
             ImGui::BeginDisabled(primaryAdded);
-            if (ImGui::SmallButton("Add lens 1")) {
+            if (ImGui::SmallButton(i18n::tr("Add lens 1"))) {
                 app.addCamera(device, "");
             }
             ImGui::EndDisabled();
@@ -747,13 +748,13 @@ void drawDiscoveredDevices(App& app) {
             ImGui::SameLine();
             const bool secondaryAdded = app.config().findCamera(device.did, "1") != nullptr;
             ImGui::BeginDisabled(secondaryAdded);
-            if (ImGui::SmallButton("Add lens 2")) {
+            if (ImGui::SmallButton(i18n::tr("Add lens 2"))) {
                 app.addCamera(device, "1");
             }
             ImGui::EndDisabled();
         } else {
             ImGui::BeginDisabled(primaryAdded);
-            if (ImGui::SmallButton(primaryAdded ? "Added" : "Add to grid")) {
+            if (ImGui::SmallButton(primaryAdded ? i18n::tr("Added") : i18n::tr("Add to grid"))) {
                 app.addCamera(device, "");
             }
             ImGui::EndDisabled();
@@ -772,7 +773,7 @@ void drawCamerasView(App& app) {
     ImGui::BeginChild("##camerasroot", ImVec2(0, 0), ImGuiChildFlags_None);
 
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.35f);
-    ImGui::TextUnformatted("Cameras");
+    ImGui::TextUnformatted(i18n::tr("Cameras"));
     ImGui::PopFont();
 
     ImGui::SameLine();
@@ -780,13 +781,13 @@ void drawCamerasView(App& app) {
     ImGui::SameLine();
 
     ImGui::BeginDisabled(app.devicesBusy());
-    if (ImGui::Button("Refresh from account")) {
+    if (ImGui::Button(i18n::tr("Refresh from account"))) {
         app.refreshDevices();
     }
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (ImGui::Button("Back to grid")) {
+    if (ImGui::Button(i18n::tr("Back to grid"))) {
         app.setScreen(Screen::Grid);
     }
 

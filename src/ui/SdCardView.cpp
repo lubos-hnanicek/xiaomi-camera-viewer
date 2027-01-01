@@ -1,3 +1,4 @@
+#include "ui/Locale.h"
 #include "ui/Views.h"
 
 #include <imgui.h>
@@ -212,15 +213,15 @@ void drawToolbar(App& app) {
         ImGui::SameLine();
 
         ImGui::BeginDisabled(status.state == SdState::Connecting);
-        if (ImGui::Button("Back to live")) {
+        if (ImGui::Button(i18n::tr("Back to live"))) {
             app.closeSdPlayback();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("Closes the card and returns to the live grid.");
+        ImGui::SetItemTooltip(i18n::tr("Closes the card and returns to the live grid."));
         ImGui::SameLine();
 
         bool audible = status.audible;
-        if (ImGui::Checkbox("Sound", &audible)) {
+        if (ImGui::Checkbox(i18n::tr("Sound"), &audible)) {
             app.toggleSdListening();
         }
         ImGui::SameLine();
@@ -235,7 +236,7 @@ void drawToolbar(App& app) {
             ImGui::TextDisabled("%s", status.message.c_str());
         } else if (status.clips > 0) {
             LocalClock clock;
-            ImGui::TextDisabled("%zu clips, %s to %s", status.clips,
+            ImGui::TextDisabled(i18n::tr("%zu clips, %s to %s"), status.clips,
                                 formatLocal(clock.toLocal(status.oldest), "full").c_str(),
                                 formatLocal(clock.toLocal(status.newest), "full").c_str());
         } else {
@@ -264,14 +265,14 @@ int64_t drawBrowser(App& app, float height) {
 
     if (ImGui::BeginChild("##sd-browser", ImVec2(280, height), ImGuiChildFlags_Borders)) {
         if (state.days.empty()) {
-            ui::centeredNote(status.state == SdState::Loading ? "Reading the card..."
+            ui::centeredNote(status.state == SdState::Loading ? i18n::tr("Reading the card...")
                                                              : "Nothing on the card",
                              ImGui::GetContentRegionAvail().x, 80.0f);
             ImGui::EndChild();
             return 0;
         }
 
-        ImGui::TextDisabled("Day");
+        ImGui::TextDisabled(i18n::tr("Day"));
         if (ImGui::BeginListBox("##sd-days", ImVec2(-FLT_MIN, 140))) {
             for (int i = 0; i < static_cast<int>(state.days.size()); ++i) {
                 const Day& day = state.days[static_cast<size_t>(i)];
@@ -290,7 +291,7 @@ int64_t drawBrowser(App& app, float height) {
         }
         const Day& day = state.days[static_cast<size_t>(state.day)];
 
-        ImGui::TextDisabled("Hour");
+        ImGui::TextDisabled(i18n::tr("Hour"));
         if (ImGui::BeginListBox("##sd-hours", ImVec2(-FLT_MIN, 140))) {
             for (int i = 0; i < static_cast<int>(day.hours.size()); ++i) {
                 const Hour& hour = day.hours[static_cast<size_t>(i)];
@@ -310,7 +311,7 @@ int64_t drawBrowser(App& app, float height) {
         }
         const Hour& hour = day.hours[static_cast<size_t>(state.hour)];
 
-        ImGui::TextDisabled("Clip");
+        ImGui::TextDisabled(i18n::tr("Clip"));
         if (ImGui::BeginListBox("##sd-clips", ImVec2(-FLT_MIN, -FLT_MIN))) {
             LocalClock clock;
             bool openMenu = false;
