@@ -364,6 +364,17 @@ if(BUILD_TESTING)
             "$<TARGET_FILE_DIR:program_update_native_tests>")
     add_test(NAME program_update_native COMMAND program_update_native_tests)
 
+    add_executable(video_zoom_tests
+        tests/VideoZoomTests.cpp
+    )
+    target_include_directories(video_zoom_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(video_zoom_tests PRIVATE imgui)
+    target_compile_definitions(video_zoom_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(video_zoom_tests PRIVATE /W4 /permissive- /EHsc /utf-8 /UNDEBUG)
+    endif()
+    add_test(NAME video_zoom COMMAND video_zoom_tests)
+
     add_executable(recording_timeline_tests
         tests/RecordingTimelineTests.cpp)
     target_include_directories(recording_timeline_tests PRIVATE

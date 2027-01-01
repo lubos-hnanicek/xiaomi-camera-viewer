@@ -1,4 +1,5 @@
 #include "ui/Views.h"
+#include "ui/VideoZoom.h"
 
 #include <imgui.h>
 #include <imgui_impl_dx11.h>
@@ -15,16 +16,6 @@
 
 namespace xv {
 namespace {
-
-struct PlaybackZoomState {
-    int tile = -1;
-    ImVec2 center = ImVec2(0.5f, 0.5f);
-};
-
-PlaybackZoomState& playbackZoomState() {
-    static PlaybackZoomState state;
-    return state;
-}
 
 struct PlaybackSeekState {
     bool dragging = false;
@@ -247,7 +238,7 @@ void drawTile(App& app, size_t index, ImVec2 size, bool selected) {
         const ImVec2 available = ImGui::GetContentRegionAvail();
         constexpr float footerHeight = 26.0f;
         const float videoHeight = std::max(available.y - footerHeight, 1.0f);
-        bool zoomActive = false;
+        bool zoomActive = false, zoomReset = false;
 
         if (texture != nullptr && texture->ready()) {
             ImVec2 drawSize;
@@ -257,49 +248,18 @@ void drawTile(App& app, size_t index, ImVec2 size, bool selected) {
             const ImVec2 imageOrigin(origin.x + offset.x, origin.y + offset.y);
             const ImVec2 imageEnd(imageOrigin.x + drawSize.x, imageOrigin.y + drawSize.y);
             const bool imageHovered = ImGui::IsMouseHoveringRect(imageOrigin, imageEnd);
-            ImGuiIO& io = ImGui::GetIO();
-            PlaybackZoomState& zoom = playbackZoomState();
-
-            const float factor = app.config().liveViewZoom;
-            const float visibleSpan = 1.0f / factor;
-            const float halfSpan = visibleSpan * 0.5f;
-
-            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-                app.setPlaybackSelected(static_cast<int>(index));
-                if (factor > 1.0f) {
-                    zoom.tile = static_cast<int>(index);
-                    const float pointerX =
-                        std::clamp((io.MousePos.x - imageOrigin.x) / drawSize.x, 0.0f, 1.0f);
-                    const float pointerY =
-                        std::clamp((io.MousePos.y - imageOrigin.y) / drawSize.y, 0.0f, 1.0f);
-                    zoom.center.x = pointerX + (0.5f - pointerX) * visibleSpan;
-                    zoom.center.y = pointerY + (0.5f - pointerY) * visibleSpan;
-                }
-            }
-
-            zoomActive = zoom.tile == static_cast<int>(index) &&
-                         ImGui::IsMouseDown(ImGuiMouseButton_Right);
-            if (zoomActive) {
-                if (!ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-                    zoom.center.x -= io.MouseDelta.x * visibleSpan / drawSize.x;
-                    zoom.center.y -= io.MouseDelta.y * visibleSpan / drawSize.y;
-                }
-                zoom.center.x = std::clamp(zoom.center.x, halfSpan, 1.0f - halfSpan);
-                zoom.center.y = std::clamp(zoom.center.y, halfSpan, 1.0f - halfSpan);
-            }
-
-            const ImVec2 uv0 = zoomActive
-                                   ? ImVec2(zoom.center.x - halfSpan, zoom.center.y - halfSpan)
-                                   : ImVec2(0.0f, 0.0f);
-            const ImVec2 uv1 = zoomActive
-                                   ? ImVec2(zoom.center.x + halfSpan, zoom.center.y + halfSpan)
-                                   : ImVec2(1.0f, 1.0f);
+            if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) app.setPlaybackSelected(static_cast<int>(index));
+            const auto crop = videoZoom("playback/" + std::to_string(index), imageOrigin, drawSize,
+                                        app.config().liveViewZoom, imageHovered && ImGui::IsWindowHovered(), zoomReset);
+            zoomActive = crop.scale > 1.f;
+            const ImVec2 uv0(crop.x, crop.y), uv1(crop.x + crop.span(), crop.y + crop.span());
 
             ImGui::SetCursorScreenPos(imageOrigin);
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddCallback(useMipSampler, app.gpu().mipSampler());
             ImGui::Image(reinterpret_cast<ImTextureID>(texture->view()), drawSize, uv0, uv1);
             drawList->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState, nullptr);
+            zoomBadge(imageOrigin, crop.scale);
         } else {
             ImGui::Dummy(ImVec2(available.x, 0));
             ui::centeredNote("Waiting for video...", available.x, videoHeight);
@@ -343,11 +303,6 @@ void drawTile(App& app, size_t index, ImVec2 size, bool selected) {
 void drawPlaybackView(App& app) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 12));
     ImGui::BeginChild("##playback-root", ImVec2(0, 0), ImGuiChildFlags_None);
-
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
-        ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-        playbackZoomState().tile = -1;
-    }
 
     if (drawToolbar(app)) {
         ImGui::EndChild();
