@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "app/Tray.h"
 
 #include <windows.h>
 
@@ -36,6 +37,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM,
 
 namespace xv {
 namespace {
+
+tray::Desktop desktop;
 
 constexpr wchar_t kWindowClass[] = L"XiaomiViewerWindow";
 constexpr wchar_t kWindowTitle[] = L"Xiaomi Camera Viewer";
@@ -509,6 +512,33 @@ LRESULT CALLBACK App::windowProc(HWND window, UINT message, WPARAM wParam, LPARA
 }
 
 LRESULT App::handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (desktop.taskbarCreated && message==desktop.taskbarCreated) {
+        desktop.shellRestart();
+        return 0;
+    }
+    if (message==tray::restoreMessage) {
+        desktop.show();
+        occluded_=false;
+        return 0;
+    }
+    if (message==tray::hideMessage) {
+        if (!desktop.hide()) {
+            if (IsIconic(window)) ShowWindow(window,SW_RESTORE);
+            desktop.error(L"Tray icon unavailable. The viewer will stay visible.");
+        }
+        return 0;
+    }
+    if (message==tray::callback && wParam==17) {
+        desktop.es=false;
+        if(lParam==WM_LBUTTONUP || lParam==WM_LBUTTONDBLCLK || lParam==NIN_KEYSELECT) {
+            desktop.show();
+            occluded_=false;
+        } else if (lParam==WM_RBUTTONUP || lParam==WM_CONTEXTMENU) {
+            desktop.menu(running_);
+            if (!desktop.hidden) occluded_=false;
+        }
+        return 0;
+    }
     if (ImGui_ImplWin32_WndProcHandler(window, message, wParam, lParam)) {
         return 1;
     }
@@ -570,6 +600,8 @@ LRESULT App::handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lPar
     case WM_SIZE:
         if (wParam == SIZE_MINIMIZED) {
             occluded_ = true;
+            if (desktop.minimize && !desktop.hidden && desktop.window)
+                PostMessageW(window, tray::hideMessage, 0, 0);
         } else {
             occluded_ = false;
             // Resizing during the message is legal but resizing once per frame
@@ -584,6 +616,10 @@ LRESULT App::handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lPar
         return 0;
 
     case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_MINIMIZE && desktop.minimize && desktop.window && !fullscreen_) {
+            PostMessageW(window, tray::hideMessage, 0, 0);
+            return 0;
+        }
         if (fullscreen_) {
             switch (wParam & 0xFFF0) {
             case SC_MOVE:
@@ -602,10 +638,13 @@ LRESULT App::handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lPar
         break;
 
     case WM_CLOSE:
-        running_ = false;
+        if (desktop.closeToTray && desktop.window && !desktop.hidden)
+            PostMessageW(window, tray::hideMessage, 0, 0);
+        else running_ = false;
         return 0;
 
     case WM_DESTROY:
+        desktop.remove();
         ::PostQuitMessage(0);
         return 0;
 
@@ -668,8 +707,14 @@ bool App::createWindow(HINSTANCE instance, int showCommand, std::string& error) 
     ::SetWindowPos(window_, nullptr, 0, 0, 0, 0,
                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
-    ::ShowWindow(window_, restorePlacement(showCommand));
-    ::UpdateWindow(window_);
+    desktop.window=window_;
+    const int requested=restorePlacement(showCommand);
+    desktop.restoreMode=requested==SW_SHOWMAXIMIZED?SW_SHOWMAXIMIZED:SW_SHOWNORMAL;
+    if (!desktop.startHidden || !config_.account.valid() || !desktop.hide(true)) {
+        ::ShowWindow(window_,requested);
+        ::UpdateWindow(window_);
+    }
+
     return true;
 }
 
@@ -970,6 +1015,8 @@ int App::run(HINSTANCE instance, int showCommand) {
     ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
     config_ = AppConfig::load();
+    desktop.load(AppConfig::directory(), false);
+    struct TrayCleanup { ~TrayCleanup() { desktop.remove(); } } trayCleanup;
     log::init(AppConfig::logPath());
     XV_INFO("Xiaomi Camera Viewer {} starting", XV_VERSION);
 
@@ -1026,6 +1073,18 @@ int App::run(HINSTANCE instance, int showCommand) {
             pendingHeight_ = 0;
         }
 
+        if (desktop.hidden) {
+            pumpTasks();
+            if (desktop.startingHidden && !login_.busy) {
+                desktop.startingHidden = false;
+                if (!signedIn_ || config_.cameras.empty()) desktop.show();
+            }
+            if (desktop.hidden) {
+                ::MsgWaitForMultipleObjectsEx(0, nullptr, 200, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                continue;
+            }
+            occluded_ = false;
+        }
         if (occluded_) {
             // Nothing is visible, so yield instead of spinning on an empty
             // present that DXGI would reject anyway.
@@ -1222,7 +1281,8 @@ void App::drawMenuBar() {
                             SW_SHOWNORMAL);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Exit", "Alt+F4")) {
+        desktop.options(false);
+        if (ImGui::MenuItem("Exit", desktop.closeToTray ? nullptr : "Alt+F4")) {
             running_ = false;
         }
         ImGui::EndMenu();
@@ -1472,7 +1532,7 @@ void App::drawCaptionButtons(float dragFrom) {
 
     ImGui::SetCursorPos(ImVec2(first + size.x * 2.0f, 0.0f));
     if (ImGui::InvisibleButton("##close", size)) {
-        running_ = false;
+        PostMessageW(window_, WM_CLOSE, 0, 0);
     }
     paintCaptionButton(ImGui::GetItemRectMin(), size, CaptionGlyph::Close, ImGui::IsItemHovered(),
                        ImGui::IsItemActive(), true);

@@ -1,3 +1,4 @@
+#include "app/Tray.h"
 #include "app/SingleInstance.h"
 
 #include <format>
@@ -33,6 +34,9 @@ bool activateRunningInstance(const wchar_t* windowClass) {
         return false;
     }
 
+    if (!::IsWindowVisible(window)) {
+        return PostMessageW(window,tray::restoreMessage,0,0)!=FALSE;
+    }
     if (::IsIconic(window) != 0) {
         ::ShowWindow(window, SW_RESTORE);
     }
