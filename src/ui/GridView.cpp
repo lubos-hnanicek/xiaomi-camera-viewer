@@ -458,8 +458,7 @@ void drawToolbar(App& app) {
             app.toggleGlobalRecording();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip("One video track per live view and one audio track per physical "
-                              "camera in a single MKV (Shift+R)");
+        ImGui::SetItemTooltip("Records each live view to its own MKV in one session folder (Shift+R).");
 
         if (global.state == GlobalRecorder::State::Preparing) {
             ImGui::SameLine();
@@ -475,6 +474,12 @@ void drawToolbar(App& app) {
         } else if (global.state == GlobalRecorder::State::Error) {
             ImGui::SameLine();
             ImGui::TextColored(theme::kFailed, "Recording stopped");
+            ImGui::SetItemTooltip("%s", global.error.c_str());
+        }
+
+        if (!global.error.empty() && global.state != GlobalRecorder::State::Error) {
+            ImGui::SameLine();
+            ImGui::TextColored(theme::kFailed, "Some recordings failed");
             ImGui::SetItemTooltip("%s", global.error.c_str());
         }
 

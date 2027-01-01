@@ -53,7 +53,7 @@ public:
     GlobalRecorder& operator=(const GlobalRecorder&) = delete;
 
     bool start(const std::filesystem::path& directory, std::vector<Participant> participants,
-               std::string& error);
+               std::string& error, const std::filesystem::path& filename = {});
     void stop();
 
     void submitVideo(const std::string& videoId, const uint8_t* data, size_t size, int codec,
