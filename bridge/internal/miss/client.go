@@ -508,3 +508,30 @@ func (c *Client) UnwrapReply(cmd uint32, data []byte) (uint32, []byte, error) {
 
 	return binary.BigEndian.Uint32(plain), plain[4:], nil
 }
+
+func speakerHeader(codec uint32, size int, ms int64) []byte {
+	h := make([]byte, hdrSize)
+	binary.LittleEndian.PutUint32(h, uint32(size))
+	binary.LittleEndian.PutUint32(h[4:], codec)
+	binary.LittleEndian.PutUint64(h[16:], uint64(ms))
+	return h
+}
+
+func (c *Client) Speaker(action string, codec uint32, frame []byte) error {
+	switch action {
+	case "talk.start":
+		return c.writeCommand(command(cmdSpeakerStartReq, ""))
+	case "talk.stop":
+		return c.writeCommand(command(cmdSpeakerStop, ""))
+	case "talk.frame":
+		if len(frame) == 0 || len(frame) > 1200 || (codec != CodecOPUS && codec != CodecPCMA && codec != CodecPCMU && codec != CodecPCM) {
+			return fmt.Errorf("invalid voice frame")
+		}
+		data, err := crypto.Encode(frame, c.key)
+		if err != nil {
+			return err
+		}
+		return c.conn.WriteSpeaker(speakerHeader(codec, len(data), time.Now().UnixMilli()), data)
+	}
+	return fmt.Errorf("invalid speaker action")
+}
