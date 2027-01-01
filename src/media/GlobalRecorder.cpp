@@ -24,7 +24,8 @@ GlobalRecorder::~GlobalRecorder() {
 }
 
 bool GlobalRecorder::start(const std::filesystem::path& directory,
-                           std::vector<Participant> participants, std::string& error) {
+                           std::vector<Participant> participants, std::string& error,
+                           const std::filesystem::path& filename) {
     stop();
 
     if (participants.empty()) {
@@ -51,7 +52,14 @@ bool GlobalRecorder::start(const std::filesystem::path& directory,
 
     startedUtc_ = std::chrono::system_clock::now();
     started_ = std::chrono::steady_clock::now();
-    path_ = directory / fileName(startedUtc_);
+    // The caller may supply a generated, single-component filename for each
+    // independent file. Never accept a path that escapes the recording folder.
+    if (!filename.empty() && (filename != filename.filename() ||
+                               filename.has_root_path() || filename.extension() != L".mkv")) {
+        error = "invalid recording filename";
+        return false;
+    }
+    path_ = directory / (filename.empty() ? std::filesystem::path(fileName(startedUtc_)) : filename);
 
     videos_.clear();
     sources_.clear();
@@ -97,7 +105,8 @@ bool GlobalRecorder::start(const std::filesystem::path& directory,
             .state = State::Preparing,
             .participants = participants.size(),
             .prepared = 0,
-            .path = path_.filename().string(),
+            .path = [&] { const auto name = path_.filename().u8string();
+                return std::string(reinterpret_cast<const char*>(name.data()), name.size()); }(),
         };
     }
 

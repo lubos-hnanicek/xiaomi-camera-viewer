@@ -222,12 +222,10 @@ public:
     // what the camera sent.
     void toggleRecording(CameraStream& stream);
     [[nodiscard]] bool recording(const CameraStream& stream) const;
-    void toggleGlobalRecording();
+    void toggleGlobalRecording(bool multiTrack = false);
     void stopGlobalRecording();
-    [[nodiscard]] GlobalRecorder::Status globalRecordingStatus() const {
-        return globalRecorder_.status();
-    }
-    [[nodiscard]] bool globalRecordingActive() const { return globalRecorder_.active(); }
+    [[nodiscard]] GlobalRecorder::Status globalRecordingStatus() const;
+    [[nodiscard]] bool globalRecordingActive() const;
     [[nodiscard]] bool globalRecordingAvailable() const;
     [[nodiscard]] bool globallyRecording(const CameraStream& stream) const;
     void openRecordingsFolder() const;
@@ -404,6 +402,15 @@ private:
     // be gone before the player it feeds is.
     AudioPlayer audio_;
     GlobalRecorder globalRecorder_;
+    struct SeparateRecording {
+        std::string title;
+        std::unique_ptr<GlobalRecorder> recorder;
+    };
+    // These outlive streams_, whose workers reference each recorder.
+    std::vector<SeparateRecording> separateRecorders_;
+    std::string separateGroupError_;
+    std::string separateGroupName_;
+
     RecordingPlayer playback_;
     SdPlayer sdPlayer_;
     VideoFrameTexture sdTexture_;

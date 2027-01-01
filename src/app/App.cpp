@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "media/RecordingPolicy.h"
 
 #include <windows.h>
 
@@ -1306,15 +1307,18 @@ void App::drawMenuBar() {
 
             ImGui::Separator();
 
-            const GlobalRecorder::Status global = globalRecorder_.status();
-            const bool globalBusy = globalRecorder_.active();
+            const GlobalRecorder::Status global = globalRecordingStatus();
+            const bool globalBusy = globalRecordingActive();
             if (ImGui::MenuItem(globalBusy ? "Stop global recording" : "Record all live cameras",
                                 "Shift+R", false,
                                 globalBusy || globalRecordingAvailable())) {
                 toggleGlobalRecording();
             }
-            ImGui::SetItemTooltip("Writes one video track per currently live view and one audio "
-                                  "track per physical camera into a single Matroska file.");
+            ImGui::SetItemTooltip("Records each live view to its own MKV in one session folder.");
+            if (ImGui::MenuItem("Record all in one MKV", nullptr, false,
+                                !globalBusy && globalRecordingAvailable())) {
+                toggleGlobalRecording(true);
+            }
             if (global.state == GlobalRecorder::State::Error) {
                 ImGui::TextColored(theme::kFailed, "Global recording: %s", global.error.c_str());
             }
@@ -1427,7 +1431,7 @@ void App::drawMenuBar() {
             }
         }
         std::string summary = std::format("{} of {} live", live, streams_.size());
-        const GlobalRecorder::Status global = globalRecorder_.status();
+        const GlobalRecorder::Status global = globalRecordingStatus();
         if (global.state == GlobalRecorder::State::Preparing) {
             summary += std::format("  |  preparing {}/{}", global.prepared, global.participants);
         } else if (global.state == GlobalRecorder::State::Recording) {
@@ -2065,13 +2069,13 @@ bool App::recording(const CameraStream& stream) const {
     return stream.worker && stream.worker->recordingRequested();
 }
 
-void App::toggleGlobalRecording() {
-    if (globalRecorder_.active()) {
+void App::toggleGlobalRecording(bool multiTrack) {
+    if (globalRecordingActive()) {
         stopGlobalRecording();
         return;
     }
 
-    detachGlobalRecorders();
+    stopGlobalRecording();
 
     std::vector<CameraStream*> live;
     live.reserve(streams_.size());
@@ -2082,6 +2086,65 @@ void App::toggleGlobalRecording() {
     }
     if (live.empty()) {
         XV_WARN("global recording was requested with no live cameras");
+        return;
+    }
+
+    if (!multiTrack) {
+        // An independent writer per view means one slow/disconnected camera
+        // does not prevent the others from starting or continuing.
+        const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        std::string stamp;
+        try {
+            stamp = std::format("{:%Y-%m-%d %H-%M-%S}",
+                                std::chrono::zoned_time{std::chrono::current_zone(), now});
+        } catch (const std::exception&) {
+            stamp = std::format("{:%Y-%m-%d %H-%M-%S}", now);
+        }
+        const auto base = config_.recordingsDirectory();
+        std::error_code ec;
+        std::filesystem::create_directories(base, ec);
+        std::filesystem::path directory;
+        if (!ec) {
+            for (int attempt = 0; attempt < 1000; ++attempt) {
+                separateGroupName_ = "All cameras " + stamp +
+                    (attempt ? std::format(" ({})", attempt + 1) : "");
+                const auto candidate = base / separateGroupName_;
+                if (std::filesystem::create_directory(candidate, ec)) {
+                    directory = candidate;
+                    break;
+                }
+                if (ec) break;
+            }
+        }
+        if (directory.empty()) {
+            separateGroupError_ = "cannot create a new recording session folder";
+            XV_ERROR("{}", separateGroupError_);
+            return;
+        }
+        separateRecorders_.reserve(live.size());
+        for (size_t i = 0; i < live.size(); ++i) {
+            auto* stream = live[i];
+            const auto& c = stream->config;
+            const auto title = c.label();
+            const auto file = recording::separateFileName(i + 1, title);
+            const auto path = std::filesystem::path(std::u8string(
+                reinterpret_cast<const char8_t*>(file.data()), file.size()));
+            const bool audio = c.audio;
+            auto recorder = std::make_unique<GlobalRecorder>();
+            std::string error;
+            if (!recorder->start(directory, {{globalVideoId(c), c.did, title,
+                                              c.name.empty() ? title : c.name, audio}},
+                                 error, path)) {
+                if (!separateGroupError_.empty()) separateGroupError_ += "; ";
+                separateGroupError_ += title + ": " + error;
+                XV_ERROR("cannot start separate recording: {}", error);
+                continue;
+            }
+            separateRecorders_.push_back({title, std::move(recorder)});
+            attachGlobalRecorder(*stream);
+        }
+        XV_INFO("separate global recording requested: {} of {} file(s)",
+                separateRecorders_.size(), live.size());
         return;
     }
 
@@ -2134,6 +2197,43 @@ void App::toggleGlobalRecording() {
 void App::stopGlobalRecording() {
     detachGlobalRecorders();
     globalRecorder_.stop();
+    for (auto& entry : separateRecorders_) entry.recorder->stop();
+    separateRecorders_.clear();
+    separateGroupError_.clear();
+    separateGroupName_.clear();
+}
+
+bool App::globalRecordingActive() const {
+    return globalRecorder_.active() ||
+        std::any_of(separateRecorders_.begin(), separateRecorders_.end(),
+                    [](const auto& entry) { return entry.recorder->active(); });
+}
+
+GlobalRecorder::Status App::globalRecordingStatus() const {
+    if (separateRecorders_.empty() && separateGroupError_.empty())
+        return globalRecorder_.status();
+    GlobalRecorder::Status result;
+    result.path = separateGroupName_;
+    result.error = separateGroupError_;
+    result.participants = separateRecorders_.size();
+    bool preparing = false;
+    bool recording = false;
+    for (const auto& entry : separateRecorders_) {
+        const auto status = entry.recorder->status();
+        result.prepared += status.prepared;
+        result.bytes += status.bytes;
+        result.durationMs = std::max(result.durationMs, status.durationMs);
+        preparing |= status.state == GlobalRecorder::State::Preparing;
+        recording |= status.state == GlobalRecorder::State::Recording;
+        if (!status.error.empty()) {
+            if (!result.error.empty()) result.error += "; ";
+            result.error += entry.title + ": " + status.error;
+        }
+    }
+    result.state = recording ? GlobalRecorder::State::Recording :
+        preparing ? GlobalRecorder::State::Preparing :
+        !result.error.empty() ? GlobalRecorder::State::Error : GlobalRecorder::State::Idle;
+    return result;
 }
 
 bool App::globalRecordingAvailable() const {
@@ -2143,7 +2243,10 @@ bool App::globalRecordingAvailable() const {
 }
 
 bool App::globallyRecording(const CameraStream& stream) const {
-    return globalRecorder_.participates(globalVideoId(stream.config));
+    const auto id = globalVideoId(stream.config);
+    return globalRecorder_.participates(id) ||
+        std::any_of(separateRecorders_.begin(), separateRecorders_.end(),
+                    [&](const auto& entry) { return entry.recorder->participates(id); });
 }
 
 void App::attachGlobalRecorder(CameraStream& stream) {
@@ -2151,12 +2254,19 @@ void App::attachGlobalRecorder(CameraStream& stream) {
         return;
     }
     const std::string videoId = globalVideoId(stream.config);
-    if (!globalRecorder_.participates(videoId)) {
-        stream.worker->detachGlobalRecorder();
+    if (globalRecorder_.participates(videoId)) {
+        stream.worker->attachGlobalRecorder(&globalRecorder_, videoId,
+                                            globalRecorder_.audioOwner(videoId));
         return;
     }
-    stream.worker->attachGlobalRecorder(&globalRecorder_, videoId,
-                                        globalRecorder_.audioOwner(videoId));
+    for (const auto& entry : separateRecorders_) {
+        if (entry.recorder->participates(videoId)) {
+            stream.worker->attachGlobalRecorder(entry.recorder.get(), videoId,
+                                                entry.recorder->audioOwner(videoId));
+            return;
+        }
+    }
+    stream.worker->detachGlobalRecorder();
 }
 
 void App::detachGlobalRecorders() {
@@ -2348,7 +2458,7 @@ void App::openRecordingDialog() {
         return;
     }
 
-    bool recordingActive = globalRecorder_.active();
+    bool recordingActive = globalRecordingActive();
     for (const auto& stream : streams_) {
         recordingActive = recordingActive || (stream->worker && stream->worker->recordingRequested());
     }
@@ -2425,7 +2535,7 @@ void App::openSdPlayback(size_t cameraIndex) {
         return;
     }
 
-    if (globalRecorder_.active()) {
+    if (globalRecordingActive()) {
         const int answer = ::MessageBoxA(
             window_,
             "A recording is in progress. Opening a camera's card stops every live "
