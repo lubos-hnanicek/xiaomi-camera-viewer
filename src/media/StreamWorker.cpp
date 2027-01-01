@@ -535,13 +535,20 @@ bool StreamWorker::present(D3D11Context& gpu, VideoFrameTexture& texture) {
 
 void StreamWorker::setStatus(StreamState state, const std::string& message) {
     std::scoped_lock lock(statusMutex_);
+    if (status_.state != state) {
+        receiveRate_ = {};
+    }
     status_.state = state;
     status_.message = message;
 }
 
 StreamWorker::Status StreamWorker::status() const {
     std::scoped_lock lock(statusMutex_);
-    return status_;
+    Status result = status_;
+    result.receiveKBps = receiveRate_.observe(
+        status_.bytesReceived, ReceiveRate::Clock::now(),
+        status_.state == StreamState::Streaming);
+    return result;
 }
 
 void StreamWorker::holdPtz(const std::string& direction) {

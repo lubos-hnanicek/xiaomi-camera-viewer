@@ -364,6 +364,13 @@ if(BUILD_TESTING)
             "$<TARGET_FILE_DIR:program_update_native_tests>")
     add_test(NAME program_update_native COMMAND program_update_native_tests)
 
+    add_executable(receive_rate_tests tests/ReceiveRateTests.cpp)
+    target_include_directories(receive_rate_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    if(MSVC)
+        target_compile_options(receive_rate_tests PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
+    add_test(NAME receive_rate COMMAND receive_rate_tests)
+
     add_executable(recording_timeline_tests
         tests/RecordingTimelineTests.cpp)
     target_include_directories(recording_timeline_tests PRIVATE
